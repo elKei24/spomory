@@ -15,7 +15,7 @@ import (
 	"github.com/elKei24/spomory/internal/store"
 )
 
-func setup(t *testing.T) (*spotifytest.Fake, *app.App, *Collector, int64) {
+func setup(t *testing.T) (*spotifytest.Fake, *app.App, *Collector, string) {
 	t.Helper()
 	fake := spotifytest.New()
 	srv := httptest.NewServer(fake)

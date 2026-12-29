@@ -72,7 +72,7 @@ func (r Rule) Match(a store.Album) (episode int, part string, ok bool) {
 
 // Assign matches albums against rules and returns the episode rows. When an
 // album matches several shows, the first rule in order wins.
-func Assign(userID int64, rules []Rule, albums []store.Album) []store.Episode {
+func Assign(userID string, rules []Rule, albums []store.Album) []store.Episode {
 	var out []store.Episode
 	for _, a := range albums {
 		for _, r := range rules {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
 
@@ -52,9 +53,11 @@ func Open(path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// Integer ids are AUTOINCREMENT so that a deleted row's id is never handed
+// out again; without it SQLite reuses the largest freed rowid.
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
-  id                INTEGER PRIMARY KEY,
+  id                TEXT    PRIMARY KEY,
   spotify_user_id   TEXT    NOT NULL UNIQUE,
   display_name      TEXT    NOT NULL DEFAULT '',
   refresh_token_enc TEXT    NOT NULL,
@@ -64,8 +67,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at        INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS plays (
-  id           INTEGER PRIMARY KEY,
-  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   played_at    INTEGER NOT NULL,
   track_id     TEXT    NOT NULL,
   track_name   TEXT    NOT NULL,
@@ -89,8 +92,8 @@ CREATE TABLE IF NOT EXISTS albums (
   fetched_at   INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS shows (
-  id            INTEGER PRIMARY KEY,
-  user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name          TEXT    NOT NULL,
   title_pattern TEXT    NOT NULL,
   artist_filter TEXT    NOT NULL DEFAULT '',
@@ -99,15 +102,15 @@ CREATE TABLE IF NOT EXISTS shows (
 CREATE TABLE IF NOT EXISTS episodes (
   show_id        INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
   album_id       TEXT    NOT NULL REFERENCES albums(id),
-  user_id        INTEGER NOT NULL,
+  user_id        TEXT    NOT NULL,
   episode_number INTEGER NOT NULL,
   part           TEXT    NOT NULL DEFAULT '',
   manual_done    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (show_id, album_id)
 );
 CREATE TABLE IF NOT EXISTS gaps (
-  id         INTEGER PRIMARY KEY,
-  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   from_ts    INTEGER NOT NULL,
   to_ts      INTEGER NOT NULL,
   noticed_at INTEGER NOT NULL
@@ -162,9 +165,11 @@ func (s *Store) addColumnIfMissing(table, column, def string) error {
 
 // --- users -----------------------------------------------------------------
 
-// User is a connected Spotify account. Tokens are stored encrypted.
+// User is a connected Spotify account. Tokens are stored encrypted. The id
+// is a random UUID: SQLite would reuse the integer rowid of a deleted user,
+// and a session cookie that survived its account must never name the next.
 type User struct {
-	ID              int64
+	ID              string
 	SpotifyUserID   string
 	DisplayName     string
 	RefreshTokenEnc string
@@ -178,14 +183,14 @@ type User struct {
 // returns the stored row.
 func (s *Store) UpsertUser(ctx context.Context, spotifyUserID, displayName, refreshEnc, accessEnc string, expires time.Time) (User, error) {
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO users (spotify_user_id, display_name, refresh_token_enc, access_token_enc, access_expires_at, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO users (id, spotify_user_id, display_name, refresh_token_enc, access_token_enc, access_expires_at, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(spotify_user_id) DO UPDATE SET
   display_name = excluded.display_name,
   refresh_token_enc = excluded.refresh_token_enc,
   access_token_enc = excluded.access_token_enc,
   access_expires_at = excluded.access_expires_at`,
-		spotifyUserID, displayName, refreshEnc, accessEnc, expires.UnixMilli(), time.Now().UnixMilli())
+		uuid.NewString(), spotifyUserID, displayName, refreshEnc, accessEnc, expires.UnixMilli(), time.Now().UnixMilli())
 	if err != nil {
 		return User{}, err
 	}
@@ -193,7 +198,7 @@ ON CONFLICT(spotify_user_id) DO UPDATE SET
 }
 
 // GetUser returns a user by id.
-func (s *Store) GetUser(ctx context.Context, id int64) (User, error) {
+func (s *Store) GetUser(ctx context.Context, id string) (User, error) {
 	return s.userWhere(ctx, "id = ?", id)
 }
 
@@ -237,20 +242,20 @@ func (s *Store) userWhere(ctx context.Context, where string, arg any) (User, err
 }
 
 // UpdateTokens stores freshly refreshed tokens.
-func (s *Store) UpdateTokens(ctx context.Context, userID int64, refreshEnc, accessEnc string, expires time.Time) error {
+func (s *Store) UpdateTokens(ctx context.Context, userID string, refreshEnc, accessEnc string, expires time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET refresh_token_enc = ?, access_token_enc = ?, access_expires_at = ? WHERE id = ?`,
 		refreshEnc, accessEnc, expires.UnixMilli(), userID)
 	return err
 }
 
 // UpdateCursor stores the recently-played `after` cursor.
-func (s *Store) UpdateCursor(ctx context.Context, userID int64, cursor int64) error {
+func (s *Store) UpdateCursor(ctx context.Context, userID string, cursor int64) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE users SET history_cursor = ? WHERE id = ?`, cursor, userID)
 	return err
 }
 
 // DeleteUser removes a user and everything that belongs to them.
-func (s *Store) DeleteUser(ctx context.Context, userID int64) error {
+func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
 	return err
 }
@@ -259,7 +264,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID int64) error {
 
 // Play is one recently-played entry.
 type Play struct {
-	UserID      int64
+	UserID      string
 	PlayedAt    time.Time
 	TrackID     string
 	TrackName   string
@@ -301,7 +306,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 }
 
 // CountPlays returns the number of stored plays for a user.
-func (s *Store) CountPlays(ctx context.Context, userID int64) (int, error) {
+func (s *Store) CountPlays(ctx context.Context, userID string) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays WHERE user_id = ?`, userID).Scan(&n)
 	return n, err
@@ -393,7 +398,7 @@ func (s *Store) KnownAlbums(ctx context.Context, ids []string) (map[string]bool,
 // ShowArtistIDs returns the Spotify artist ids of the albums matched to a
 // show, most frequent first, and the ids of matched albums whose artist ids
 // are still unknown.
-func (s *Store) ShowArtistIDs(ctx context.Context, userID, showID int64) (artistIDs []string, albumsWithout []string, err error) {
+func (s *Store) ShowArtistIDs(ctx context.Context, userID string, showID int64) (artistIDs []string, albumsWithout []string, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.artist_ids FROM episodes e JOIN albums a ON a.id = e.album_id WHERE e.user_id = ? AND e.show_id = ?`, userID, showID)
 	if err != nil {
 		return nil, nil, err
@@ -447,7 +452,7 @@ type PlayedAlbum struct {
 
 // ListPlayedAlbums returns every album the user has played, newest first.
 // If unassignedOnly is set, albums already matched to a show are omitted.
-func (s *Store) ListPlayedAlbums(ctx context.Context, userID int64, unassignedOnly bool) ([]PlayedAlbum, error) {
+func (s *Store) ListPlayedAlbums(ctx context.Context, userID string, unassignedOnly bool) ([]PlayedAlbum, error) {
 	q := `
 SELECT a.id, a.name, a.artists, a.artist_ids, a.total_tracks, a.release_date, a.image_url, a.spotify_url, a.fetched_at,
        COUNT(p.id), MAX(p.played_at)
@@ -485,7 +490,7 @@ WHERE p.user_id = ?`
 // Show is a user-defined rule for recognising a radio show's episodes.
 type Show struct {
 	ID           int64
-	UserID       int64
+	UserID       string
 	Name         string
 	TitlePattern string // regexp with named group (?P<episode>\d+), optional (?P<part>...)
 	ArtistFilter string // substring that must appear in the album artists; empty = any
@@ -516,13 +521,13 @@ func (s *Store) UpdateShow(ctx context.Context, sh Show) error {
 }
 
 // DeleteShow removes a show owned by the user.
-func (s *Store) DeleteShow(ctx context.Context, userID, showID int64) error {
+func (s *Store) DeleteShow(ctx context.Context, userID string, showID int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM shows WHERE id = ? AND user_id = ?`, showID, userID)
 	return err
 }
 
 // GetShow returns one show owned by the user.
-func (s *Store) GetShow(ctx context.Context, userID, showID int64) (Show, error) {
+func (s *Store) GetShow(ctx context.Context, userID string, showID int64) (Show, error) {
 	var sh Show
 	err := s.db.QueryRowContext(ctx, `SELECT id, user_id, name, title_pattern, artist_filter, sort_order FROM shows WHERE id = ? AND user_id = ?`, showID, userID).
 		Scan(&sh.ID, &sh.UserID, &sh.Name, &sh.TitlePattern, &sh.ArtistFilter, &sh.SortOrder)
@@ -533,7 +538,7 @@ func (s *Store) GetShow(ctx context.Context, userID, showID int64) (Show, error)
 }
 
 // ListShows returns the user's shows in display order.
-func (s *Store) ListShows(ctx context.Context, userID int64) ([]Show, error) {
+func (s *Store) ListShows(ctx context.Context, userID string) ([]Show, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, name, title_pattern, artist_filter, sort_order FROM shows WHERE user_id = ? ORDER BY sort_order, name`, userID)
 	if err != nil {
 		return nil, err
@@ -556,7 +561,7 @@ func (s *Store) ListShows(ctx context.Context, userID int64) ([]Show, error) {
 type Episode struct {
 	ShowID        int64
 	AlbumID       string
-	UserID        int64
+	UserID        string
 	EpisodeNumber int
 	Part          string
 	ManualDone    bool
@@ -564,7 +569,7 @@ type Episode struct {
 
 // ReplaceEpisodes replaces all episode rows of the user with the given ones,
 // preserving the manual_done flag of rows that persist.
-func (s *Store) ReplaceEpisodes(ctx context.Context, userID int64, eps []Episode) error {
+func (s *Store) ReplaceEpisodes(ctx context.Context, userID string, eps []Episode) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -602,7 +607,7 @@ func (s *Store) ReplaceEpisodes(ctx context.Context, userID int64, eps []Episode
 }
 
 // SetManualDone toggles the manual done flag of an episode.
-func (s *Store) SetManualDone(ctx context.Context, userID, showID int64, albumID string, done bool) error {
+func (s *Store) SetManualDone(ctx context.Context, userID string, showID int64, albumID string, done bool) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE episodes SET manual_done = ? WHERE user_id = ? AND show_id = ? AND album_id = ?`, done, userID, showID, albumID)
 	return err
 }
@@ -647,7 +652,7 @@ func (e EpisodeProgress) Done() bool {
 
 // ListEpisodeProgress returns the progress of every episode of a show,
 // newest episode first.
-func (s *Store) ListEpisodeProgress(ctx context.Context, userID, showID int64) ([]EpisodeProgress, error) {
+func (s *Store) ListEpisodeProgress(ctx context.Context, userID string, showID int64) ([]EpisodeProgress, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT e.show_id, e.album_id, e.episode_number, e.part, e.manual_done,
        a.name, a.artists, a.image_url, a.total_tracks, a.release_date,
@@ -698,14 +703,14 @@ type Gap struct {
 }
 
 // InsertGap records a suspected gap.
-func (s *Store) InsertGap(ctx context.Context, userID int64, from, to time.Time) error {
+func (s *Store) InsertGap(ctx context.Context, userID string, from, to time.Time) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO gaps (user_id, from_ts, to_ts, noticed_at) VALUES (?, ?, ?, ?)`,
 		userID, from.UnixMilli(), to.UnixMilli(), time.Now().UnixMilli())
 	return err
 }
 
 // ListGaps returns the user's most recent gaps.
-func (s *Store) ListGaps(ctx context.Context, userID int64, limit int) ([]Gap, error) {
+func (s *Store) ListGaps(ctx context.Context, userID string, limit int) ([]Gap, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, from_ts, to_ts, noticed_at FROM gaps WHERE user_id = ? ORDER BY noticed_at DESC LIMIT ?`, userID, limit)
 	if err != nil {
 		return nil, err

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func openTest(t *testing.T) (*Store, context.Context, int64) {
+func openTest(t *testing.T) (*Store, context.Context, string) {
 	t.Helper()
 	s, err := Open(":memory:")
 	if err != nil {
@@ -161,5 +161,35 @@ func TestMigrationDropsRawJSON(t *testing.T) {
 	}
 	if c, _ := s.CountPlays(ctx, u.ID); c != 1 {
 		t.Errorf("plays lost in migration: %d", c)
+	}
+}
+
+// Ids of deleted rows are never handed out again: users have random UUIDs,
+// the integer ids are AUTOINCREMENT. A session cookie that outlives its
+// account must not fit the next one.
+func TestIDsNotReused(t *testing.T) {
+	s, ctx, uid := openTest(t)
+	showID, err := s.CreateShow(ctx, Show{UserID: uid, Name: "A", TitlePattern: `A (\d+)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteShow(ctx, uid, showID); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.CreateShow(ctx, Show{UserID: uid, Name: "B", TitlePattern: `B (\d+)`}); again == showID {
+		t.Errorf("show id %d reused after delete", showID)
+	}
+	if err := s.DeleteUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	next, err := s.UpsertUser(ctx, "spotify-u2", "U2", "r", "a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID == uid || len(next.ID) != 36 {
+		t.Errorf("user id %q after deleting %q", next.ID, uid)
+	}
+	if _, err := s.GetUser(ctx, uid); err != ErrNotFound {
+		t.Errorf("deleted user still found: %v", err)
 	}
 }

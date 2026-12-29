@@ -35,6 +35,7 @@ var staticFS embed.FS
 const (
 	sessionCookie = "spomory_session"
 	oauthCookie   = "spomory_oauth"
+	flashCookie   = "spomory_flash"
 	sessionTTL    = 90 * 24 * time.Hour
 )
 
@@ -155,7 +156,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		http.Error(w, "template missing: "+name, 500)
 		return
 	}
-	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Flash: r.URL.Query().Get("flash")}
+	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Flash: s.takeFlash(w, r)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := t.ExecuteTemplate(w, "layout.html", pd); err != nil {
 		s.Log.Error("render", "template", name, "err", err)
@@ -277,11 +278,9 @@ func (s *Server) currentUser(r *http.Request) *store.User {
 	if err != nil {
 		return nil
 	}
-	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
-		return nil
-	}
-	u, err := s.App.Store.GetUser(r.Context(), id)
+	// The id is a random UUID, so a session of a disconnected account can
+	// never name whoever connects next (see store.User).
+	u, err := s.App.Store.GetUser(r.Context(), v)
 	if err != nil {
 		return nil
 	}
@@ -381,7 +380,7 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.setCookie(w, sessionCookie, s.App.Secrets.Sign(strconv.FormatInt(u.ID, 10), time.Now().Add(sessionTTL)), sessionTTL)
+	s.setCookie(w, sessionCookie, s.App.Secrets.Sign(u.ID, time.Now().Add(sessionTTL)), sessionTTL)
 
 	// Import the current history right away so the first page has content.
 	pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -391,7 +390,7 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	shs, _ := s.App.Store.ListShows(ctx, u.ID)
 	if len(shs) == 0 {
-		http.Redirect(w, r, "/unassigned?flash="+url.QueryEscape("Connected. Pick the albums that are your shows."), http.StatusSeeOther)
+		s.redirectFlash(w, r, "/unassigned", "Connected. Pick the albums that are your shows.")
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -412,7 +411,7 @@ func (s *Server) authDisconnect(w http.ResponseWriter, r *http.Request, u *store
 		return
 	}
 	s.clearCookie(w, sessionCookie)
-	http.Redirect(w, r, "/?flash="+url.QueryEscape("Disconnected and all data deleted."), http.StatusSeeOther)
+	s.redirectFlash(w, r, "/", "Disconnected and all data deleted.")
 }
 
 // --- pages -----------------------------------------------------------------
@@ -517,7 +516,7 @@ func (s *Server) showUpdate(w http.ResponseWriter, r *http.Request, u *store.Use
 
 // rulesChanged re-derives the episodes and looks for new episodes of the
 // (possibly new) shows right away, instead of at the next scheduled discovery.
-func (s *Server) rulesChanged(ctx context.Context, userID int64) error {
+func (s *Server) rulesChanged(ctx context.Context, userID string) error {
 	if err := s.App.RebuildEpisodes(ctx, userID); err != nil {
 		return err
 	}
@@ -688,7 +687,8 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request, u *store.User) {
 func (s *Server) apiOverview(w http.ResponseWriter, r *http.Request, u *store.User) {
 	ov, err := s.App.Overview(r.Context(), u.ID)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		s.Log.Error("request failed", "err", err)
+		writeJSON(w, 500, map[string]string{"error": "internal error"})
 		return
 	}
 	type ep struct {
@@ -757,24 +757,47 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// fail answers an unexpected error. The details go to the log only: they
+// can name files, SQL or upstream internals that the browser has no use for.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	s.Log.Error("request failed", "err", err)
-	http.Error(w, "Something went wrong: "+err.Error(), http.StatusInternalServerError)
+	http.Error(w, "Something went wrong. The server log has the details.", http.StatusInternalServerError)
 }
 
+// redirectFlash redirects to a local path and hands the next page a message
+// through a short-lived cookie. A query parameter would let anyone craft a
+// link that shows their own text inside spomory's pages.
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, msg string) {
-	sep := "?"
-	if strings.Contains(to, "?") {
-		sep = "&"
-	}
-	http.Redirect(w, r, to+sep+"flash="+url.QueryEscape(msg), http.StatusSeeOther)
+	s.setCookie(w, flashCookie, base64.RawURLEncoding.EncodeToString([]byte(msg)), time.Minute)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// backTo returns the form's "back" field if it is a local path, else def.
+// takeFlash returns the pending flash message, if any, and clears it.
+func (s *Server) takeFlash(w http.ResponseWriter, r *http.Request) string {
+	c, err := r.Cookie(flashCookie)
+	if err != nil {
+		return ""
+	}
+	s.clearCookie(w, flashCookie)
+	msg, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return ""
+	}
+	return string(msg)
+}
+
+// backTo returns the form's "back" field if it is a path on this site, else
+// def. Anything with a scheme, a host, a backslash (which browsers read as a
+// slash, so "/\evil.example" means "//evil.example") or a control character
+// is refused.
 func backTo(r *http.Request, def string) string {
 	b := r.FormValue("back")
-	if strings.HasPrefix(b, "/") && !strings.HasPrefix(b, "//") {
-		return b
+	if !strings.HasPrefix(b, "/") || strings.HasPrefix(b, "//") || strings.ContainsAny(b, "\\\r\n") {
+		return def
 	}
-	return def
+	u, err := url.Parse(b)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return def
+	}
+	return b
 }
