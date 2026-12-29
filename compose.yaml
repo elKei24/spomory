@@ -1,7 +1,8 @@
 services:
   spomory:
-    build: .
-    # image: ghcr.io/elkei24/spomory:latest
+    image: ghcr.io/elkei24/spomory:latest
+    # To build locally instead: comment out `image` and uncomment `build`.
+    # build: .
     restart: unless-stopped
     ports:
       - "8080:8080"

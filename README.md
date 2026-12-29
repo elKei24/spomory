@@ -34,13 +34,15 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design.
 2. **Configure**: copy `.env.example` to `.env`, fill in `SPOTIFY_CLIENT_ID`,
    `BASE_URL` and `ENCRYPTION_KEY` (`openssl rand -hex 32`). The key encrypts
    your Spotify tokens at rest; losing it means reconnecting Spotify.
-3. **Run**:
+3. **Run** with the prebuilt image (`ghcr.io/elkei24/spomory`, built for
+   amd64 and arm64 by the GitHub Action on every push to `main`):
 
    ```sh
-   docker compose up -d --build
+   docker compose up -d
    ```
 
-   or without Docker:
+   or build the image yourself with `docker compose up -d --build` after
+   switching `compose.yaml` from `image` to `build`, or without Docker:
 
    ```sh
    go build -o spomory ./cmd/spomory
@@ -81,6 +83,14 @@ Add it to your phone's home screen: the page is an installable web app.
 - **Continue in Spotify** opens the album in the Spotify app with that track
   highlighted. **Play now** starts the album at that track on your active
   Spotify device through the Web API, or lets you pick a device.
+
+## Releases
+
+Every push to `main` publishes `ghcr.io/elkei24/spomory:latest` and a
+`main-<sha>` tag; a tag `vX.Y.Z` additionally publishes `X.Y.Z` and `X.Y`.
+Pull requests build the image without pushing. The package is created on the
+first push; make it public in the repository's package settings if you want
+to pull it without logging in to GHCR.
 
 ## Development
 
