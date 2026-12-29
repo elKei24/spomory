@@ -1,55 +1,65 @@
 {{define "content"}}
 {{with .Data}}
-{{if .Gap}}<p class="warn">History between {{date .Gap.From}} and {{date .Gap.To}} may be incomplete (more than 50 tracks were played between two polls).</p>{{end}}
-{{if .Status.LastError}}<p class="warn">Last poll failed: {{.Status.LastError}}</p>{{end}}
+{{if .Gap}}<div class="notice">History between {{date .Gap.From}} and {{date .Gap.To}} may be incomplete (more than 50 tracks were played between two polls).</div>{{end}}
+{{if .Status.LastError}}<div class="flash">Last poll failed: {{.Status.LastError}}</div>{{end}}
 {{if not .Shows}}
-  <article>
+  <div class="panel">
     <h2>No shows yet</h2>
-    <p>Pick the albums that are your shows from the <a href="/unassigned">unassigned albums</a> or add a rule in <a href="/settings">settings</a>.</p>
-  </article>
+    <p class="muted">Pick the albums that are your shows from the <a href="/unassigned">unassigned albums</a> or add a rule in <a href="/settings">settings</a>.</p>
+  </div>
 {{end}}
 <div class="cards">
-{{range .Shows}}
+{{range .Shows}}{{$s := .}}
   <article class="card">
     {{with .Current}}
-    <a class="cover" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
-    {{else}}<a class="cover" href="/shows/{{.Show.ID}}"><span class="nocover"></span></a>{{end}}
+    <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">
+      {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{initials $s.Show.Name}}</span>{{end}}
+      <div class="shade">
+        <h2>{{$s.Show.Name}}</h2>
+        <p class="ep">Episode <strong>{{epLabel .}}</strong> {{if .Done}}· finished{{else}}· {{position .}}{{end}}</p>
+      </div>
+    </a>
+    {{else}}
+    <a class="art" href="/shows/{{.Show.ID}}">
+      <span class="nocover accent">{{initials .Show.Name}}</span>
+      <div class="shade"><h2>{{.Show.Name}}</h2><p class="ep">Nothing heard yet</p></div>
+    </a>
+    {{end}}
     <div class="body">
-      <hgroup>
-        <h2><a href="/shows/{{.Show.ID}}">{{.Show.Name}}</a></h2>
-        {{with .Current}}
-          <p>Episode <strong>{{epLabel .}}</strong>
-          {{if .Done}}· finished{{else}}· {{position .}}{{end}}</p>
-        {{else}}<p>Nothing heard yet</p>{{end}}
-      </hgroup>
       {{with .Current}}
         {{if not .Done}}
-        <p class="track" title="{{.AlbumName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
-        <progress value="{{percent .}}" max="100"></progress>
+        <p class="track" title="{{.LastArtists}} – {{.LastTrackName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
+        <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
         {{end}}
-        <p class="muted small">last heard {{timeago .LastPlayedAt}}</p>
+        <p class="meta">last heard {{timeago .LastPlayedAt}} · {{$s.Done}} finished · {{$s.InProgress}} in progress</p>
+        {{if not .Done}}
+        <div class="actions">
+          {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
+          {{template "playbtn" (playBtn .AlbumID .LastTrackID)}}
+        </div>
+        {{end}}
+      {{else}}
+        <p class="meta">{{.Done}} finished · {{.InProgress}} in progress</p>
       {{end}}
-      <p class="muted small">{{.Done}} finished · {{.InProgress}} in progress</p>
-      {{with .Current}}{{if not .Done}}
-      <div class="actions">
-        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}" title="Start on your active Spotify device without leaving this page">Play on device</button>
-      </div>
-      {{end}}{{end}}
       {{if .Unheard}}
       <ul class="unheard">
         {{range take 3 .Unheard}}
-        <li><span class="badge">New</span> <a href="{{resumeURL .AlbumID ""}}">Episode {{epLabel .}}</a> <span class="muted small">· released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
-          <button class="link small" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play on device</button></li>
+        <li>
+          <span class="badge">New</span>
+          <a class="ep" href="{{resumeURL .AlbumID ""}}" title="Open on Spotify">Episode {{epLabel .}}</a>
+          <button class="link sm" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play</button>
+          <span class="meta">{{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
+        </li>
         {{end}}
-        {{if gt (len .Unheard) 3}}<li class="muted small"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
+        {{if gt (len .Unheard) 3}}<li class="more"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
       </ul>
       {{end}}
+      <p class="meta footer"><a href="/shows/{{.Show.ID}}">All episodes →</a></p>
     </div>
   </article>
 {{end}}
 </div>
-<div class="muted small">Last checked Spotify {{timeago .Status.LastSuccess}}.
-<form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/"><button class="link">Check now</button></form></div>
+<p class="meta" style="margin-top:1.5rem">Last checked Spotify {{timeago .Status.LastSuccess}}.
+<form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/"><button class="link sm">Check now</button></form></p>
 {{end}}
 {{end}}

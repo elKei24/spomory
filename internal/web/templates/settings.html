@@ -1,65 +1,70 @@
 {{define "content"}}
 {{with .Data}}
-<h1>Settings</h1>
+<div class="page-head"><h1>Settings</h1></div>
 
-<h2>Shows</h2>
-{{if not .Shows}}<p>No shows yet. Create one from an <a href="/unassigned">unassigned album</a> or below.</p>{{end}}
+<h2 class="section-title">Shows</h2>
+{{if not .Shows}}<div class="panel">No shows yet. Create one from an <a href="/unassigned">unassigned album</a> or below.</div>{{end}}
 {{range .Shows}}
-<article id="show-{{.Show.ID}}">
+<div class="panel" id="show-{{.Show.ID}}">
   <form method="post" action="/shows/{{.Show.ID}}">
-    <div class="grid">
+    <div class="grid2">
       <label>Name <input name="name" value="{{.Show.Name}}" required></label>
       <label>Order <input name="sort_order" type="number" value="{{.Show.SortOrder}}"></label>
     </div>
     <label>Album title pattern <input name="title_pattern" value="{{.Show.TitlePattern}}" required spellcheck="false"></label>
     <label>Artist contains <input name="artist_filter" value="{{.Show.ArtistFilter}}"></label>
-    {{if .Error}}<p class="warn">{{.Error}}</p>{{else}}<p class="muted small">Matches {{.Matches}} albums in your history.</p>{{end}}
+    {{if .Error}}<p class="warn">{{.Error}}</p>{{else}}<p class="meta">Matches {{.Matches}} albums in your history.</p>{{end}}
     <div class="actions">
-      <button>Save</button>
-      <a role="button" class="outline secondary" href="/shows/{{.Show.ID}}">Episodes</a>
+      <button class="primary">Save</button>
+      <a role="button" class="ghost" href="/shows/{{.Show.ID}}">Episodes</a>
       <button class="link danger" formaction="/shows/{{.Show.ID}}/delete" formnovalidate onclick="return confirm('Remove this show? Listening history is kept.')">Remove</button>
     </div>
   </form>
-</article>
+</div>
 {{end}}
 
-<details>
-  <summary role="button" class="outline">Add a show manually</summary>
+<details class="inline-form">
+  <summary class="btn ghost">Add a show manually</summary>
   <form method="post" action="/shows">
     <input type="hidden" name="back" value="/settings">
     <label>Name <input name="name" required placeholder="Group Therapy"></label>
     <label>Album title pattern <input name="title_pattern" required placeholder="^Group Therapy\s*(?P<episode>\d+)" spellcheck="false">
       <small>Regular expression, case-insensitive, with a group <code>(?P&lt;episode&gt;\d+)</code>.</small></label>
     <label>Artist contains <input name="artist_filter" placeholder="Above & Beyond"></label>
-    <button>Create show</button>
+    <div class="actions"><button class="primary">Create show</button></div>
   </form>
 </details>
 
-<h2>Collector</h2>
-<p>Spotify is checked every {{.Interval}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
-<ul>
-  <li>Last check: {{timeago .Status.LastPoll}}{{if .Status.LastError}} · <span class="warn">failed: {{.Status.LastError}}</span>{{end}}</li>
-  <li>Last success: {{timeago .Status.LastSuccess}} ({{.Status.NewPlays}} new plays)</li>
-  {{if .Status.PausedUntil.After now}}<li class="warn">Paused by Spotify rate limit until {{date .Status.PausedUntil}}</li>{{end}}
-  <li>New episodes last looked up: {{timeago .Status.LastDiscovery}} ({{.Status.NewEpisodes}} found){{if .Status.LastDiscoveryError}} · <span class="warn">failed: {{.Status.LastDiscoveryError}}</span>{{end}}; repeated every {{.DiscoveryInterval}}</li>
-</ul>
-<div class="actions">
-  <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/settings"><button class="outline">Check Spotify now</button></form>
-  <form method="post" action="/discover" class="inline"><input type="hidden" name="back" value="/settings"><button class="outline">Look for new episodes</button></form>
+<h2 class="section-title">Collector</h2>
+<div class="panel">
+  <p>Spotify is checked every {{.Interval}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
+  <ul class="plain muted">
+    <li>Last check: {{timeago .Status.LastPoll}}{{if .Status.LastError}} · <span class="warn">failed: {{.Status.LastError}}</span>{{end}}</li>
+    <li>Last success: {{timeago .Status.LastSuccess}} ({{.Status.NewPlays}} new plays)</li>
+    {{if .Status.PausedUntil.After now}}<li class="warn">Paused by Spotify rate limit until {{date .Status.PausedUntil}}</li>{{end}}
+    <li>New episodes last looked up: {{timeago .Status.LastDiscovery}} ({{.Status.NewEpisodes}} found){{if .Status.LastDiscoveryError}} · <span class="warn">failed: {{.Status.LastDiscoveryError}}</span>{{end}}; repeated every {{.DiscoveryInterval}}</li>
+  </ul>
+  <div class="actions">
+    <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/settings"><button class="ghost">Check Spotify now</button></form>
+    <form method="post" action="/discover" class="inline"><input type="hidden" name="back" value="/settings"><button class="ghost">Look for new episodes</button></form>
+  </div>
+  {{if .Gaps}}
+  <h3 style="margin-top:1rem">Possible gaps</h3>
+  <p class="meta">More than 50 tracks were played between two polls; plays in these windows may be missing.</p>
+  <ul class="plain muted">{{range .Gaps}}<li>{{date .From}} – {{date .To}}</li>{{end}}</ul>
+  {{end}}
 </div>
-{{if .Gaps}}
-<h3>Possible gaps</h3>
-<p class="muted small">More than 50 tracks were played between two polls; plays in these windows may be missing.</p>
-<ul>{{range .Gaps}}<li>{{date .From}} – {{date .To}}</li>{{end}}</ul>
-{{end}}
 
-<h2>Account</h2>
-<p>Connected as <strong>{{$.User.DisplayName}}</strong> ({{$.User.SpotifyUserID}}). Spotify redirect URI for this instance: <code>{{.Redirect}}</code></p>
-<div class="actions">
-  <form method="post" action="/auth/logout" class="inline"><button class="outline secondary">Sign out</button></form>
-  <form method="post" action="/auth/disconnect" class="inline" onsubmit="return confirm('Disconnect Spotify and delete all your recorded history on this server?')">
-    <input type="hidden" name="confirm" value="yes"><button class="outline danger">Disconnect &amp; delete data</button>
-  </form>
+<h2 class="section-title">Account</h2>
+<div class="panel">
+  <p>Connected as <strong>{{$.User.DisplayName}}</strong> <span class="muted">({{$.User.SpotifyUserID}})</span></p>
+  <p class="meta" style="overflow-wrap:anywhere">Spotify redirect URI for this instance: <code>{{.Redirect}}</code></p>
+  <div class="actions">
+    <form method="post" action="/auth/logout" class="inline"><button class="ghost">Sign out</button></form>
+    <form method="post" action="/auth/disconnect" class="inline" onsubmit="return confirm('Disconnect Spotify and delete all your recorded history on this server?')">
+      <input type="hidden" name="confirm" value="yes"><button class="danger">Disconnect &amp; delete data</button>
+    </form>
+  </div>
 </div>
 {{end}}
 {{end}}

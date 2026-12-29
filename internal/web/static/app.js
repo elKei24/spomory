@@ -41,7 +41,7 @@
       return;
     }
     const old = btn.textContent;
-    btn.textContent = 'Playing ▶';
+    btn.textContent = 'Playing';
     setTimeout(() => { btn.textContent = old; }, 4000);
   }
 
