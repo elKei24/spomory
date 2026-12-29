@@ -45,6 +45,10 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design.
    docker compose up -d
    ```
 
+   The compose file binds the port to `127.0.0.1` only and runs the container
+   read-only without capabilities; a reverse proxy on the same host
+   terminates HTTPS. See the comments in `compose.yaml` to change that.
+
    or build the image yourself with `docker compose up -d --build` after
    switching `compose.yaml` from `image` to `build`, or without Docker:
 
@@ -114,6 +118,8 @@ version, `feat!:` or a `BREAKING CHANGE:` paragraph a major version; `docs:`,
 GitHub release and publishes the image to GitHub Container Registry as
 `ghcr.io/elkei24/spomory:X.Y.Z`, `:X.Y`, `:X` and `:latest`, for amd64 and
 arm64. Pull requests run the same checks and build the image without pushing.
+`govulncheck` scans the module and the toolchain against the Go vulnerability
+database on every pull request, every push to `main` and once a week.
 
 Dependencies (Go modules, the Go toolchain, action digests, release tooling)
 are kept current by a self-hosted Renovate run on Monday mornings; non-major

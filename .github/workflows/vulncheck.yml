@@ -1,0 +1,33 @@
+# Checks the Go module and the Go toolchain against the Go vulnerability database. Runs on pull
+# requests and pushes to main like the other checks, and weekly so that a vulnerability published
+# after the last change is still noticed. govulncheck reports only vulnerabilities in code that is
+# actually reached, so a finding is worth acting on.
+name: Vulnerability check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 5 * * 1' # Monday mornings (UTC), after Renovate
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vulncheck-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: govulncheck ./...

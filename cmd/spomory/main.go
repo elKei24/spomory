@@ -34,6 +34,9 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	for _, w := range cfg.Warnings() {
+		log.Warn(w)
+	}
 	box, err := secrets.New(cfg.EncryptionKey)
 	if err != nil {
 		return err
