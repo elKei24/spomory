@@ -17,7 +17,7 @@
     <div class="actions">
       <button class="primary">Save</button>
       <a role="button" class="ghost" href="/shows/{{.Show.ID}}">Episodes</a>
-      <button class="link danger" formaction="/shows/{{.Show.ID}}/delete" formnovalidate onclick="return confirm('Remove this show? Listening history is kept.')">Remove</button>
+      <button class="link danger" formaction="/shows/{{.Show.ID}}/delete" formnovalidate data-confirm="Remove this show? Listening history is kept.">Remove</button>
     </div>
   </form>
 </div>
@@ -61,7 +61,7 @@
   <p class="meta" style="overflow-wrap:anywhere">Spotify redirect URI for this instance: <code>{{.Redirect}}</code></p>
   <div class="actions">
     <form method="post" action="/auth/logout" class="inline"><button class="ghost">Sign out</button></form>
-    <form method="post" action="/auth/disconnect" class="inline" onsubmit="return confirm('Disconnect Spotify and delete all your recorded history on this server?')">
+    <form method="post" action="/auth/disconnect" class="inline" data-confirm="Disconnect Spotify and delete all your recorded history on this server?">
       <input type="hidden" name="confirm" value="yes"><button class="danger">Disconnect &amp; delete data</button>
     </form>
   </div>

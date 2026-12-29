@@ -62,7 +62,17 @@ func run(log *slog.Logger) error {
 	defer stop()
 	go col.Run(ctx)
 
-	hs := &http.Server{Addr: cfg.ListenAddr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// The timeouts bound slow or stalled clients; handlers that talk to
+	// Spotify (sign-in import, discovery) can take tens of seconds, so the
+	// write timeout is generous.
+	hs := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
 	log.Info("spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval)
