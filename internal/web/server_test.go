@@ -3,11 +3,13 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -20,35 +22,57 @@ import (
 	"github.com/elKei24/spomory/internal/store"
 )
 
-func TestFullFlow(t *testing.T) {
+// newTestServer wires a fake Spotify, an in-memory store and the web server.
+func newTestServer(t *testing.T) (*spotifytest.Fake, *httptest.Server) {
+	t.Helper()
 	fake := spotifytest.New()
 	fake.Demo(time.Now())
 	fakeSrv := httptest.NewServer(fake)
-	defer fakeSrv.Close()
+	t.Cleanup(fakeSrv.Close)
 
 	st, _ := store.Open(":memory:")
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	box, _ := secrets.New(bytes.Repeat([]byte{2}, 32))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	var srv *httptest.Server
 	sp := spotify.New("cid", "", "")
 	sp.AccountsURL, sp.APIURL = fakeSrv.URL, fakeSrv.URL+"/v1"
 	a := app.New(st, sp, box, log)
 	col := collector.New(a, time.Hour)
 	// BaseURL is only known after the test server starts; build then wire.
-	srv = httptest.NewUnstartedServer(nil)
+	srv := httptest.NewUnstartedServer(nil)
 	srv.Start()
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	sp.RedirectURL = srv.URL + "/auth/callback"
 	web, err := New(a, col, srv.URL, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv.Config.Handler = web.Handler()
+	return fake, srv
+}
 
+func newClient() *http.Client {
 	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	return &http.Client{Jar: jar}
+}
+
+// login runs the OAuth round trip through the fake for the client.
+func login(t *testing.T, client *http.Client, srv *httptest.Server) {
+	t.Helper()
+	resp, err := client.Get(srv.URL + "/auth/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("login: %d at %s", resp.StatusCode, resp.Request.URL)
+	}
+}
+
+func TestFullFlow(t *testing.T) {
+	fake, srv := newTestServer(t)
+	client := newClient()
 
 	// Landing page.
 	body := get(t, client, srv.URL+"/", 200)
@@ -166,4 +190,107 @@ func get(t *testing.T, c *http.Client, url string, want int) string {
 		t.Fatalf("GET %s: %d\n%s", url, resp.StatusCode, b)
 	}
 	return string(b)
+}
+
+// A session cookie of a disconnected account must not sign in the account
+// that gets the same row id afterwards: SQLite reuses deleted ids.
+func TestStaleSessionAfterDisconnect(t *testing.T) {
+	fake, srv := newTestServer(t)
+	alice := newClient()
+	login(t, alice, srv)
+	u, _ := url.Parse(srv.URL)
+	var stale *http.Cookie
+	for _, c := range alice.Jar.Cookies(u) {
+		if c.Name == sessionCookie {
+			stale = c
+		}
+	}
+	if stale == nil {
+		t.Fatal("no session cookie after login")
+	}
+
+	resp, err := alice.PostForm(srv.URL+"/auth/disconnect", url.Values{"confirm": {"yes"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), "Disconnected and all data deleted.") {
+		t.Fatalf("disconnect did not land on the landing page with a flash:\n%s", b)
+	}
+
+	fake.UserID, fake.Name = "bob", "Bob"
+	bob := newClient()
+	login(t, bob, srv)
+	if !strings.Contains(get(t, bob, srv.URL+"/settings", 200), "Connected as <strong>Bob</strong>") {
+		t.Fatal("bob is not signed in")
+	}
+
+	// Alice's old cookie, replayed: must not be Bob's session.
+	replay := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest("GET", srv.URL+"/settings", nil)
+	req.AddCookie(stale)
+	resp, err = replay.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Errorf("stale cookie: got %d %s, want redirect to /", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+// Flash messages travel in a cookie, so a crafted link cannot put text into
+// the page, and the message shows once.
+func TestFlashNotFromQuery(t *testing.T) {
+	_, srv := newTestServer(t)
+	client := newClient()
+	if body := get(t, client, srv.URL+"/?flash=Your+account+is+locked", 200); strings.Contains(body, "account is locked") {
+		t.Error("query parameter rendered as flash")
+	}
+	login(t, client, srv)
+	resp, err := client.PostForm(srv.URL+"/shows", url.Values{"name": {""}, "back": {"/settings"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.Request.URL.Path != "/settings" || resp.Request.URL.RawQuery != "" || !strings.Contains(string(b), "A show needs a name.") {
+		t.Errorf("flash after redirect: url=%s body has message=%v", resp.Request.URL, strings.Contains(string(b), "A show needs a name."))
+	}
+	if strings.Contains(get(t, client, srv.URL+"/settings", 200), "A show needs a name.") {
+		t.Error("flash shown twice")
+	}
+}
+
+func TestBackTo(t *testing.T) {
+	cases := map[string]string{
+		"/settings":                  "/settings",
+		"/shows/3?x=1#show-3":        "/shows/3?x=1#show-3",
+		"":                           "/def",
+		"settings":                   "/def",
+		"//evil.example":             "/def",
+		"/\\evil.example":            "/def",
+		"/\\/evil.example":           "/def",
+		"https://evil.example/":      "/def",
+		"javascript:alert(1)":        "/def",
+		"/settings\r\nSet-Cookie: x": "/def",
+	}
+	for in, want := range cases {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(url.Values{"back": {in}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if got := backTo(r, "/def"); got != want {
+			t.Errorf("backTo(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Unexpected errors do not reach the browser in detail.
+func TestFailHidesDetails(t *testing.T) {
+	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	rec := httptest.NewRecorder()
+	s.fail(rec, errors.New("sql: open /data/spomory.db: permission denied"))
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "spomory.db") {
+		t.Errorf("fail: %d %q", rec.Code, rec.Body.String())
+	}
 }
