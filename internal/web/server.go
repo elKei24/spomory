@@ -94,9 +94,9 @@ func (s *Server) harden(h http.Handler) http.Handler {
 		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		// Pages show personal listening history; static files override this.
 		hd.Set("Cache-Control", "no-store")
-		if s.secure {
-			hd.Set("Strict-Transport-Security", "max-age=31536000")
-		}
+		// No Strict-Transport-Security: spomory never terminates TLS, and
+		// transport policy for a hostname belongs to the reverse proxy that
+		// does.
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		}

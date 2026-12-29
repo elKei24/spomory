@@ -22,8 +22,7 @@ func newBareServer(t *testing.T, baseURL string) *Server {
 func TestSecurityHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		base string
-		hsts bool
-	}{{"https://spomory.example", true}, {"http://127.0.0.1:8080", false}} {
+	}{{"https://spomory.example"}, {"http://127.0.0.1:8080"}} {
 		s := newBareServer(t, tc.base)
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
@@ -50,8 +49,8 @@ func TestSecurityHeaders(t *testing.T) {
 		if strings.Contains(strings.SplitN(csp, "style-src", 2)[0], "unsafe-inline") {
 			t.Errorf("%s: unsafe-inline before style-src: %q", tc.base, csp)
 		}
-		if got := h.Get("Strict-Transport-Security") != ""; got != tc.hsts {
-			t.Errorf("%s: HSTS present = %v, want %v", tc.base, got, tc.hsts)
+		if h.Get("Strict-Transport-Security") != "" {
+			t.Errorf("%s: HSTS is the reverse proxy's call, not spomory's", tc.base)
 		}
 	}
 }
