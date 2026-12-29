@@ -1,34 +1,40 @@
 {{define "content"}}
 {{with .Data}}
-<hgroup>
-  <h1>{{.Show.Name}}</h1>
-  <p>{{.Done}} finished · {{.InProgress}} in progress · {{len .Unheard}} new · <a href="/settings#show-{{.Show.ID}}">edit rule</a></p>
-</hgroup>
-{{if not .Episodes}}<p>No episodes of this show in your history yet. Check the <a href="/settings">rule</a> or just start listening.</p>{{end}}
-<div class="episodes">
+<section class="hero">
+  {{with .Current}}
+  <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="">{{else}}<span class="nocover">{{initials $.Data.Show.Name}}</span>{{end}}</a>
+  {{else}}<span class="art"><span class="nocover accent">{{initials .Show.Name}}</span></span>{{end}}
+  <div>
+    <p class="kicker">Show</p>
+    <h1>{{.Show.Name}}</h1>
+    <p class="stats">{{.Done}} finished · {{.InProgress}} in progress · {{len .Unheard}} new · <a href="/settings#show-{{.Show.ID}}">edit rule</a></p>
+  </div>
+</section>
+{{if not .Episodes}}<div class="panel">No episodes of this show in your history yet. Check the <a href="/settings">rule</a> or just start listening.</div>{{end}}
+<div class="rows">
 {{range .Episodes}}
-  <article class="episode {{if .Done}}done{{end}}">
-    <a class="cover small" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
+  <article class="row {{if .Done}}done{{end}}">
+    <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{epLabel .}}</span>{{end}}</a>
     <div class="body">
-      <h3>Episode {{epLabel .}} {{if and .Unheard (not .ManualDone)}}<span class="badge">New</span> {{end}}<span class="muted small">{{.AlbumName}}</span></h3>
-      <p class="muted small">released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</p>
+      <h3>Episode {{epLabel .}} {{if and .Unheard (not .ManualDone)}}<span class="badge">New</span>{{end}} <span class="title">{{.AlbumName}}</span></h3>
+      <p class="meta">released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</p>
       {{if .Unheard}}
-        {{if .ManualDone}}<p class="muted">Skipped</p>{{else}}<p>Not started</p>{{end}}
+        <p class="status {{if .ManualDone}}muted{{end}}">{{if .ManualDone}}Skipped{{else}}Not started{{end}}</p>
       {{else if .Done}}
-        <p class="muted">Finished · last heard {{timeago .LastPlayedAt}}</p>
+        <p class="status muted">Finished · last heard {{timeago .LastPlayedAt}}</p>
       {{else}}
-        <p>{{position .}}</p>
-        <p class="track">{{.LastArtists}} – {{.LastTrackName}}</p>
-        <progress value="{{percent .}}" max="100"></progress>
-        <p class="muted small">last heard {{timeago .LastPlayedAt}} · {{.PlayCount}} plays recorded</p>
+        <p class="status">{{position .}}</p>
+        <p class="track" title="{{.LastArtists}} – {{.LastTrackName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
+        <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
+        <p class="meta">last heard {{timeago .LastPlayedAt}} · {{.PlayCount}} plays recorded</p>
       {{end}}
       <div class="actions">
         {{if .Unheard}}
         {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Play on Spotify")}}
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device without leaving this page">Play on device</button>
+        {{template "playbtn" (playBtn .AlbumID "")}}
         {{else if not .Done}}
         {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}" title="Start on your active Spotify device without leaving this page">Play on device</button>
+        {{template "playbtn" (playBtn .AlbumID .LastTrackID)}}
         {{else}}
         {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Open Spotify")}}
         {{end}}

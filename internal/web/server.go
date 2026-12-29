@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/elKei24/spomory/internal/app"
 	"github.com/elKei24/spomory/internal/collector"
@@ -168,6 +169,21 @@ func (s *Server) funcs() template.FuncMap {
 		"sub": func(a, b int) int { return a - b },
 		"spotifyLink": func(url, label string) map[string]string {
 			return map[string]string{"URL": url, "Label": label}
+		},
+		"playBtn": func(albumID, trackID string) map[string]string {
+			return map[string]string{"AlbumID": albumID, "TrackID": trackID}
+		},
+		"initials": func(name string) string {
+			var b []rune
+			for _, w := range strings.Fields(name) {
+				if r := []rune(w)[0]; unicode.IsLetter(r) || unicode.IsDigit(r) {
+					b = append(b, unicode.ToUpper(r))
+				}
+				if len(b) == 3 {
+					break
+				}
+			}
+			return string(b)
 		},
 	}
 }
@@ -699,7 +715,7 @@ func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"name": "spomory", "short_name": "spomory", "start_url": "/", "display": "standalone",
-		"background_color": "#1b1f2a", "theme_color": "#f08c3a",
+		"background_color": "#0d1017", "theme_color": "#0d1017",
 		"icons": []map[string]string{{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})
 }

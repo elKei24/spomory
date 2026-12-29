@@ -1,12 +1,13 @@
 {{define "content"}}
-<section class="hero">
+<section class="landing">
+  <img class="mark" src="/static/icon.svg" alt="" width="84" height="84">
   <h1>Where was I?</h1>
-  <p>A memory for the radio shows you follow on Spotify. Once you play anything else, Spotify
+  <p class="lead">A memory for the radio shows you follow on Spotify. Once you play anything else, Spotify
   forgets where you stopped in a two-hour episode. spomory keeps its own listening history for
   your shows and tells you, per show, which episode and which track you are on, with a link that
   continues right there.</p>
-  <a role="button" href="/auth/login">Connect Spotify</a>
-  <p class="muted small">Asks Spotify for permission to read your recently played tracks and playback state and to start playback.</p>
+  <a role="button" class="primary" href="/auth/login">Connect Spotify</a>
+  <p class="meta" style="margin-top:.75rem">Asks Spotify for permission to read your recently played tracks and playback state and to start playback.</p>
   <details class="privacy" id="privacy">
     <summary>What spomory stores, and where</summary>
     <ul>
