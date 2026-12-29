@@ -86,11 +86,18 @@ Add it to your phone's home screen: the page is an installable web app.
 
 ## Releases
 
-Every push to `main` publishes `ghcr.io/elkei24/spomory:latest` and a
-`main-<sha>` tag; a tag `vX.Y.Z` additionally publishes `X.Y.Z` and `X.Y`.
-Pull requests build the image without pushing. The package is created on the
-first push; make it public in the repository's package settings if you want
-to pull it without logging in to GHCR.
+Every push to `main` runs the checks and semantic-release. Commit messages
+follow Conventional Commits and decide the version: `feat:` releases a minor
+version, `fix:`, `perf:`, `refactor:`, `build:`, `style:` and `revert:` a patch
+version, `feat!:` or a `BREAKING CHANGE:` paragraph a major version; `docs:`,
+`test:`, `ci:` and `chore:` do not release. A release creates the tag and the
+GitHub release and publishes the image to GitHub Container Registry as
+`ghcr.io/elkei24/spomory:X.Y.Z`, `:X.Y`, `:X` and `:latest`, for amd64 and
+arm64. Pull requests run the same checks and build the image without pushing.
+
+Dependencies (Go modules, the Go toolchain, action digests, release tooling)
+are kept current by a self-hosted Renovate run on Monday mornings; non-major
+updates are merged automatically once CI passes.
 
 ## Development
 

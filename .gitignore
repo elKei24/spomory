@@ -1,3 +1,4 @@
 /data/
 /spomory
 /.env
+node_modules/

@@ -1,0 +1,107 @@
+# Every push to main runs the checks, lets semantic-release decide from the Conventional Commits
+# history whether a new version is due, and if so creates the tag and the GitHub release, then
+# builds that tag as a multi-arch Docker image and pushes it to GitHub Container Registry as
+# ghcr.io/<owner>/spomory:<version>, :<major>.<minor>, :<major> and :latest. Commits that do not
+# warrant a release (docs, ci, chore, ...) stop after the release job.
+#
+# Run it manually with a tag to publish an existing release's image again.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to publish to GHCR again (e.g. v1.2.3). Leave empty to cut a release.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Create release
+    timeout-minutes: 10
+    if: ${{ inputs.tag == '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the GitHub release
+    outputs:
+      published: ${{ steps.semantic-release.outputs.published }}
+      version: ${{ steps.semantic-release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # semantic-release needs the tags and the full history since the last one
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create tag and GitHub release
+        id: semantic-release
+        run: npm run release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    name: Publish image
+    timeout-minutes: 20
+    needs: release
+    # Run when a release was just published, or when a tag was passed in manually. The release job
+    # is skipped in the manual case, so do not let its skipped result skip this one.
+    if: ${{ !cancelled() && needs.release.result != 'failure' && (needs.release.outputs.published == 'true' || inputs.tag != '') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Pick the tag to publish
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASED_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          tag="${INPUT_TAG:-v$RELEASED_VERSION}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: tags
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ steps.meta.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.meta.outputs.tag }}
+            type=semver,pattern={{major}},value=${{ steps.meta.outputs.tag }}
+            type=raw,value=latest
+      - name: Build and push ${{ steps.meta.outputs.tag }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: ${{ steps.tags.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

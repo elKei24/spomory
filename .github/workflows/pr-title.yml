@@ -1,0 +1,42 @@
+# The PR title becomes the squash-merge commit message on main, and semantic-release derives
+# the next version from it. So the title must follow Conventional Commits, e.g.
+#   feat(collector): detect new episodes
+#   fix: keep the cursor when Spotify returns nothing
+#   feat!: drop the JSON API
+# feat releases a minor version; fix, perf, refactor, build, style and revert a patch version;
+# docs, test, ci and chore do not release (see .releaserc.json and the README).
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  lint:
+    name: Validate PR title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@b0fd9c20aede61f407aa35cbbc880859a51ceac5 # v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Same list semantic-release knows about (see .releaserc.json).
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            build
+            revert
+            docs
+            style
+            test
+            ci
+            chore
+          requireScope: false
+          # A one-commit PR squashes to that commit's message unless the repository setting takes
+          # the PR title, so check the commit too and never let a plain message reach main.
+          validateSingleCommit: true

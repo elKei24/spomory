@@ -1,0 +1,14 @@
+{
+  "name": "spomory-release",
+  "private": true,
+  "description": "Release tooling only (semantic-release); the application is Go.",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "release": "semantic-release"
+  },
+  "devDependencies": {
+    "@semantic-release/exec": "^8.0.1",
+    "conventional-changelog-conventionalcommits": "^10.4.3",
+    "semantic-release": "^26.0.3"
+  }
+}
