@@ -36,6 +36,15 @@
         <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}">Play now</button>
       </div>
       {{end}}{{end}}
+      {{if .Unheard}}
+      <ul class="unheard">
+        {{range take 3 .Unheard}}
+        <li><span class="badge">New</span> <a href="{{resumeURL .AlbumID ""}}">Episode {{epLabel .}}</a> <span class="muted small">· released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
+          <button class="link small" data-play data-album="{{.AlbumID}}" data-track="">Play</button></li>
+        {{end}}
+        {{if gt (len .Unheard) 3}}<li class="muted small"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
+      </ul>
+      {{end}}
     </div>
   </article>
 {{end}}

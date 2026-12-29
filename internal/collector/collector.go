@@ -5,6 +5,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,12 +16,21 @@ import (
 
 // Status describes the last poll of one user.
 type Status struct {
-	LastPoll    time.Time
-	LastSuccess time.Time
-	LastError   string
-	NewPlays    int
-	PausedUntil time.Time
+	LastPoll           time.Time
+	LastSuccess        time.Time
+	LastError          string
+	NewPlays           int
+	PausedUntil        time.Time
+	LastDiscovery      time.Time
+	LastDiscoveryError string
+	NewEpisodes        int
 }
+
+// DiscoveryInterval is how often new episodes are looked up per user.
+const DiscoveryInterval = 6 * time.Hour
+
+// discoveryPages caps how far back the artist's releases are paged per run.
+const discoveryPages = 5
 
 // Collector runs the polling loop.
 type Collector struct {
@@ -125,7 +135,15 @@ func (c *Collector) PollUser(ctx context.Context, userID int64) error {
 		s.LastSuccess = time.Now()
 		s.NewPlays = n
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	if time.Since(c.Status(userID).LastDiscovery) >= DiscoveryInterval {
+		if access, err := c.App.AccessToken(ctx, userID); err == nil {
+			c.Discover(ctx, userID, access)
+		}
+	}
+	return nil
 }
 
 func (c *Collector) pollUser(ctx context.Context, userID int64) (int, error) {
@@ -211,6 +229,96 @@ func (c *Collector) pollUser(ctx context.Context, userID int64) (int, error) {
 	return n, c.App.RebuildEpisodes(ctx, userID)
 }
 
+// Discover looks up new episodes of the user's shows on Spotify: for every
+// show it pages through the newest albums of the artists of its known
+// episodes, keeps the ones the show's rule matches and stops as soon as a
+// page holds only known episodes. Errors are reported in the status, not
+// returned, so a failing discovery never blocks history collection.
+func (c *Collector) Discover(ctx context.Context, userID int64, access string) {
+	found, err := c.discover(ctx, userID, access)
+	c.setStatus(userID, func(s *Status) {
+		s.LastDiscovery = time.Now()
+		s.NewEpisodes = found
+		s.LastDiscoveryError = ""
+		if err != nil {
+			s.LastDiscoveryError = err.Error()
+		}
+	})
+	if err != nil {
+		c.App.Log.Warn("episode discovery failed", "user", userID, "err", err)
+	}
+}
+
+func (c *Collector) discover(ctx context.Context, userID int64, access string) (int, error) {
+	rules, err := c.App.Rules(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	found := 0
+	for _, rule := range rules {
+		artistIDs, without, err := c.App.Store.ShowArtistIDs(ctx, userID, rule.Show.ID)
+		if err != nil {
+			return found, err
+		}
+		// Albums cached before artist ids were stored: fetch one to learn them.
+		if len(artistIDs) == 0 && len(without) > 0 {
+			a, err := c.App.Spotify.Album(ctx, access, without[0])
+			if err != nil {
+				return found, err
+			}
+			if err := c.App.Store.UpsertAlbum(ctx, toStoreAlbum(a)); err != nil {
+				return found, err
+			}
+			artistIDs = strings.Split(a.ArtistIDs(), ",")
+		}
+		if len(artistIDs) > 2 {
+			artistIDs = artistIDs[:2]
+		}
+		for _, artistID := range artistIDs {
+			if artistID == "" {
+				continue
+			}
+			for page := 0; page < discoveryPages; page++ {
+				offset := page * spotify.ArtistAlbumsPageSize
+				albums, total, err := c.App.Spotify.ArtistAlbums(ctx, access, artistID, offset)
+				if err != nil {
+					return found, err
+				}
+				var matching []string
+				for _, al := range albums {
+					if _, _, ok := rule.Match(store.Album{Name: al.Name, Artists: al.ArtistNames()}); ok {
+						matching = append(matching, al.ID)
+					}
+				}
+				known, err := c.App.Store.KnownAlbums(ctx, matching)
+				if err != nil {
+					return found, err
+				}
+				newOnPage := 0
+				for _, al := range albums {
+					if _, _, ok := rule.Match(store.Album{Name: al.Name, Artists: al.ArtistNames()}); !ok || known[al.ID] {
+						continue
+					}
+					if err := c.App.Store.UpsertAlbum(ctx, toStoreAlbum(al)); err != nil {
+						return found, err
+					}
+					newOnPage++
+				}
+				found += newOnPage
+				if (len(matching) > 0 && newOnPage == 0) || offset+len(albums) >= total || len(albums) == 0 {
+					break
+				}
+			}
+		}
+	}
+	if found > 0 {
+		if err := c.App.RebuildEpisodes(ctx, userID); err != nil {
+			return found, err
+		}
+	}
+	return found, nil
+}
+
 // fillAlbums fetches metadata for albums referenced by plays but still not
 // cached (should not happen after the upsert above; kept as a safety net).
 func (c *Collector) fillAlbums(ctx context.Context, access string) error {
@@ -235,6 +343,7 @@ func toStoreAlbum(a spotify.Album) store.Album {
 		ID:          a.ID,
 		Name:        a.Name,
 		Artists:     a.ArtistNames(),
+		ArtistIDs:   a.ArtistIDs(),
 		TotalTracks: a.TotalTracks,
 		ReleaseDate: a.ReleaseDate,
 		ImageURL:    a.Cover(),

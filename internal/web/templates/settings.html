@@ -41,8 +41,12 @@
   <li>Last check: {{timeago .Status.LastPoll}}{{if .Status.LastError}} · <span class="warn">failed: {{.Status.LastError}}</span>{{end}}</li>
   <li>Last success: {{timeago .Status.LastSuccess}} ({{.Status.NewPlays}} new plays)</li>
   {{if .Status.PausedUntil.After now}}<li class="warn">Paused by Spotify rate limit until {{date .Status.PausedUntil}}</li>{{end}}
+  <li>New episodes last looked up: {{timeago .Status.LastDiscovery}} ({{.Status.NewEpisodes}} found){{if .Status.LastDiscoveryError}} · <span class="warn">failed: {{.Status.LastDiscoveryError}}</span>{{end}}; repeated every {{.DiscoveryInterval}}</li>
 </ul>
-<form method="post" action="/poll"><input type="hidden" name="back" value="/settings"><button class="outline">Check Spotify now</button></form>
+<div class="actions">
+  <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/settings"><button class="outline">Check Spotify now</button></form>
+  <form method="post" action="/discover" class="inline"><input type="hidden" name="back" value="/settings"><button class="outline">Look for new episodes</button></form>
+</div>
 {{if .Gaps}}
 <h3>Possible gaps</h3>
 <p class="muted small">More than 50 tracks were played between two polls; plays in these windows may be missing.</p>

@@ -91,6 +91,31 @@ func TestEpisodeProgress(t *testing.T) {
 		t.Errorf("manual done lost on rebuild")
 	}
 
+	// A discovered, never played episode is listed as unheard.
+	if err := s.UpsertAlbum(ctx, Album{ID: "ep3", Name: "ASOT 3", Artists: "Armin", ArtistIDs: "armin", TotalTracks: 10, ReleaseDate: "2026-12-24"}); err != nil {
+		t.Fatal(err)
+	}
+	eps = append(eps, Episode{ShowID: showID, AlbumID: "ep3", EpisodeNumber: 3})
+	if err := s.ReplaceEpisodes(ctx, uid, eps); err != nil {
+		t.Fatal(err)
+	}
+	prog, _ = s.ListEpisodeProgress(ctx, uid, showID)
+	if len(prog) != 3 || prog[0].EpisodeNumber != 3 || !prog[0].Unheard() || prog[0].Done() || prog[0].ReleaseDate != "2026-12-24" {
+		t.Errorf("unheard episode: %+v", prog[0])
+	}
+	ids, without, err := s.ShowArtistIDs(ctx, uid, showID)
+	if err != nil || len(ids) != 1 || ids[0] != "armin" || len(without) != 2 {
+		t.Errorf("ShowArtistIDs = %v %v %v", ids, without, err)
+	}
+	// The empty artist_ids of a later upsert do not erase stored ones.
+	if err := s.UpsertAlbum(ctx, Album{ID: "ep3", Name: "ASOT 3", Artists: "Armin", TotalTracks: 10}); err != nil {
+		t.Fatal(err)
+	}
+	ids, _, _ = s.ShowArtistIDs(ctx, uid, showID)
+	if len(ids) != 1 {
+		t.Errorf("artist ids lost on upsert: %v", ids)
+	}
+
 	// Unassigned listing excludes matched albums.
 	if err := s.UpsertAlbum(ctx, Album{ID: "pop", Name: "Pop", Artists: "P", TotalTracks: 12}); err != nil {
 		t.Fatal(err)

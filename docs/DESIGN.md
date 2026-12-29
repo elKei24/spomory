@@ -4,7 +4,7 @@
 episodes you listen to on Spotify (ASOT, FSOE, ABGT, …) and gives you a
 one-click way to continue exactly there.
 
-Status: phases 0–2 implemented (see README for setup). Phase 3 is open.
+Status: implemented, including new-episode discovery (see README for setup).
 
 ## 1. Problem
 
@@ -34,7 +34,7 @@ Everything below is from the official Web API docs, checked December 2026.
 | Album metadata (title, artists, `total_tracks`, cover) | `GET /albums/{id}` | — | `GET /albums` (several at once) was removed in Feb 2026, so fetch one at a time and cache. |
 | Continue playback | `PUT /me/player/play` | `user-modify-playback-state` | Body: `context_uri` (album), `offset: {uri: track}` or `{position: n}`, `position_ms`. Needs **Premium** and an **active device**; otherwise (observed, not documented) a `404 NO_ACTIVE_DEVICE`. |
 | List devices | `GET /me/player/devices` | `user-read-playback-state` | For a device picker when nothing is active. |
-| Search / new-episode discovery | `GET /search` | — | Still available but `limit` max is now 10. Optional, later phase. |
+| New-episode discovery | `GET /artists/{id}/albums` | — | Still available; `limit` max is 10, `include_groups=album,compilation` leaves out singles. Newest first in practice. |
 
 Platform constraints that shape the design:
 
@@ -107,6 +107,18 @@ progress / seen but barely started).
 
 Progress is a pure function of the raw `plays` table, so it can always be
 recomputed when rules or heuristics change.
+
+### New episodes
+
+Episodes that Spotify has published but you have not played are found by
+**discovery**: for each show, the artist ids of its already matched albums
+(most frequent first, at most two) are paged through the artist-albums
+endpoint, newest first, 10 per request and at most 5 pages. Albums the show's
+rule matches are cached; paging stops as soon as a page holds matching albums
+that are all known. Discovery runs after a poll every 6 hours, right after a
+show rule is created or edited, and on demand from the settings page. An
+episode with no plays is shown as **New** with its release date and track
+count; it can be skipped (manual done), which hides it from the new list.
 
 ## 4. Architecture
 
@@ -258,7 +270,8 @@ the application layer; it is not stored.
 | 0 | Spotify app, OAuth + token storage, collector writing `plays`, album cache. Verify the `highlight` deep link on all platforms. |
 | 1 | Show rules, progress derivation, overview + show pages, **Continue** link. This is the MVP that solves the stated problem. |
 | 2 | **Play now** via Web API with device picker; mark done / reset. |
-| 3 | New-episode detection (artist albums / search), optional notifications, JSON API polish. |
+| 3 | New-episode detection via artist albums, release dates in the UI and the JSON API. Done. |
+| 4 | Optional: notifications when a new episode appears. Open. |
 
 ## 10. Decisions
 

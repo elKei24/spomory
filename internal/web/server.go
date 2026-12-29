@@ -95,6 +95,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /unassigned", s.withUser(s.unassigned))
 	m.HandleFunc("GET /settings", s.withUser(s.settings))
 	m.HandleFunc("POST /poll", s.csrf(s.withUser(s.pollNow)))
+	m.HandleFunc("POST /discover", s.csrf(s.withUser(s.discoverNow)))
 	m.HandleFunc("POST /play/{album}", s.csrf(s.withUser(s.play)))
 	m.HandleFunc("GET /api/overview", s.withUser(s.apiOverview))
 	s.mux = m
@@ -155,8 +156,16 @@ func (s *Server) funcs() template.FuncMap {
 			}
 			return s
 		},
-		"date": func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
-		"now":  time.Now,
+		"date":        func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
+		"now":         time.Now,
+		"releaseDate": releaseDate,
+		"take": func(n int, eps []store.EpisodeProgress) []store.EpisodeProgress {
+			if len(eps) > n {
+				return eps[:n]
+			}
+			return eps
+		},
+		"sub": func(a, b int) int { return a - b },
 	}
 }
 
@@ -168,6 +177,17 @@ func position(p store.EpisodeProgress) string {
 		return fmt.Sprintf("track %d of %d", p.LastTrack, p.TotalTracks)
 	}
 	return fmt.Sprintf("track %d", p.LastTrack)
+}
+
+// releaseDate formats Spotify's release_date, which comes with day, month
+// or year precision.
+func releaseDate(s string) string {
+	for _, f := range []struct{ in, out string }{{"2006-01-02", "2 Jan 2006"}, {"2006-01", "Jan 2006"}, {"2006", "2006"}} {
+		if t, err := time.Parse(f.in, s); err == nil {
+			return t.Format(f.out)
+		}
+	}
+	return s
 }
 
 func timeAgo(t time.Time) string {
@@ -410,7 +430,7 @@ func (s *Server) showCreate(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.fail(w, err)
 		return
 	}
-	if err := s.App.RebuildEpisodes(r.Context(), u.ID); err != nil {
+	if err := s.rulesChanged(r.Context(), u.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -440,11 +460,25 @@ func (s *Server) showUpdate(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.fail(w, err)
 		return
 	}
-	if err := s.App.RebuildEpisodes(r.Context(), u.ID); err != nil {
+	if err := s.rulesChanged(r.Context(), u.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
 	s.redirectFlash(w, r, "/settings", "Saved.")
+}
+
+// rulesChanged re-derives the episodes and looks for new episodes of the
+// (possibly new) shows right away, instead of at the next scheduled discovery.
+func (s *Server) rulesChanged(ctx context.Context, userID int64) error {
+	if err := s.App.RebuildEpisodes(ctx, userID); err != nil {
+		return err
+	}
+	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if access, err := s.App.AccessToken(dctx, userID); err == nil {
+		s.Collector.Discover(dctx, userID, access)
+	}
+	return nil
 }
 
 func (s *Server) showDelete(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -520,13 +554,14 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, u *store.User)
 	plays, _ := s.App.Store.CountPlays(ctx, u.ID)
 	gaps, _ := s.App.Store.ListGaps(ctx, u.ID, 10)
 	s.render(w, r, "settings.html", "Settings", u, map[string]any{
-		"Shows":    rows,
-		"Status":   s.Collector.Status(u.ID),
-		"Plays":    plays,
-		"Albums":   len(albums),
-		"Gaps":     gaps,
-		"Interval": s.Collector.Interval,
-		"Redirect": s.BaseURL + "/auth/callback",
+		"Shows":             rows,
+		"Status":            s.Collector.Status(u.ID),
+		"Plays":             plays,
+		"Albums":            len(albums),
+		"Gaps":              gaps,
+		"Interval":          s.Collector.Interval,
+		"DiscoveryInterval": collector.DiscoveryInterval,
+		"Redirect":          s.BaseURL + "/auth/callback",
 	})
 }
 
@@ -539,6 +574,23 @@ func (s *Server) pollNow(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	st := s.Collector.Status(u.ID)
 	s.redirectFlash(w, r, backTo(r, "/settings"), fmt.Sprintf("Polled Spotify: %d new plays.", st.NewPlays))
+}
+
+func (s *Server) discoverNow(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	access, err := s.App.AccessToken(ctx, u.ID)
+	if err != nil {
+		s.redirectFlash(w, r, backTo(r, "/settings"), "Spotify sign-in failed: "+err.Error())
+		return
+	}
+	s.Collector.Discover(ctx, u.ID, access)
+	st := s.Collector.Status(u.ID)
+	if st.LastDiscoveryError != "" {
+		s.redirectFlash(w, r, backTo(r, "/settings"), "Looking for new episodes failed: "+st.LastDiscoveryError)
+		return
+	}
+	s.redirectFlash(w, r, backTo(r, "/settings"), fmt.Sprintf("Looked for new episodes: %d found.", st.NewEpisodes))
 }
 
 // play starts the album at the given track on the active device. Without an
@@ -603,22 +655,37 @@ func (s *Server) apiOverview(w http.ResponseWriter, r *http.Request, u *store.Us
 		TrackArtists string    `json:"track_artists"`
 		LastHeard    time.Time `json:"last_heard"`
 		Done         bool      `json:"done"`
+		ReleaseDate  string    `json:"release_date"`
 		ResumeURL    string    `json:"resume_url"`
 	}
+	type unheard struct {
+		Album       string `json:"album_id"`
+		Episode     int    `json:"episode"`
+		Part        string `json:"part,omitempty"`
+		Title       string `json:"title"`
+		TotalTracks int    `json:"total_tracks"`
+		ReleaseDate string `json:"release_date"`
+		URL         string `json:"url"`
+	}
 	type show struct {
-		ID         int64  `json:"id"`
-		Name       string `json:"name"`
-		Current    *ep    `json:"current"`
-		Done       int    `json:"done"`
-		InProgress int    `json:"in_progress"`
+		ID         int64     `json:"id"`
+		Name       string    `json:"name"`
+		Current    *ep       `json:"current"`
+		Unheard    []unheard `json:"unheard"`
+		Done       int       `json:"done"`
+		InProgress int       `json:"in_progress"`
 	}
 	out := make([]show, 0, len(ov))
 	for _, sm := range ov {
-		sh := show{ID: sm.Show.ID, Name: sm.Show.Name, Done: sm.Done, InProgress: sm.InProgress}
+		sh := show{ID: sm.Show.ID, Name: sm.Show.Name, Done: sm.Done, InProgress: sm.InProgress, Unheard: []unheard{}}
 		if c := sm.Current; c != nil {
 			sh.Current = &ep{Album: c.AlbumID, Episode: c.EpisodeNumber, Part: c.Part, Title: c.AlbumName, Track: c.LastTrack, Disc: c.LastDisc,
 				TotalTracks: c.TotalTracks, TrackName: c.LastTrackName, TrackArtists: c.LastArtists, LastHeard: c.LastPlayedAt, Done: c.Done(),
-				ResumeURL: spotify.AlbumURL(c.AlbumID, c.LastTrackID)}
+				ReleaseDate: c.ReleaseDate, ResumeURL: spotify.AlbumURL(c.AlbumID, c.LastTrackID)}
+		}
+		for _, u := range sm.Unheard {
+			sh.Unheard = append(sh.Unheard, unheard{Album: u.AlbumID, Episode: u.EpisodeNumber, Part: u.Part, Title: u.AlbumName,
+				TotalTracks: u.TotalTracks, ReleaseDate: u.ReleaseDate, URL: spotify.AlbumURL(u.AlbumID, "")})
 		}
 		out = append(out, sh)
 	}

@@ -82,7 +82,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("create show landed on %s: %s", resp.Request.URL, b)
 	}
 	page := string(b)
-	for _, want := range []string{"Episode 1250", "track 6 of 32", "Episode 1249", "Finished"} {
+	for _, want := range []string{"Episode 1250", "track 6 of 32", "Episode 1249", "Finished", "Episode 1252", "Not started", "released 24 Dec 2026", "released 10 Dec 2026"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("show page missing %q", want)
 		}
@@ -93,6 +93,9 @@ func TestFullFlow(t *testing.T) {
 	if !strings.Contains(body, "https://open.spotify.com/album/asot1250?highlight=spotify%3Atrack%3Aasot1250-t06") {
 		t.Errorf("overview lacks resume link:\n%s", body)
 	}
+	if !strings.Contains(body, `class="badge">New</span> <a href="https://open.spotify.com/album/asot1252">Episode 1252</a>`) {
+		t.Errorf("overview lacks new episode:\n%s", body)
+	}
 
 	// JSON API.
 	var ov struct {
@@ -102,11 +105,18 @@ func TestFullFlow(t *testing.T) {
 				Episode int `json:"episode"`
 				Track   int `json:"track"`
 			} `json:"current"`
+			Unheard []struct {
+				Episode     int    `json:"episode"`
+				ReleaseDate string `json:"release_date"`
+			} `json:"unheard"`
 		} `json:"shows"`
 	}
 	json.Unmarshal([]byte(get(t, client, srv.URL+"/api/overview", 200)), &ov)
 	if len(ov.Shows) != 1 || ov.Shows[0].Current.Episode != 1250 || ov.Shows[0].Current.Track != 6 {
 		t.Errorf("api overview: %+v", ov)
+	}
+	if len(ov.Shows[0].Unheard) != 2 || ov.Shows[0].Unheard[0].Episode != 1252 || ov.Shows[0].Unheard[0].ReleaseDate != "2026-12-24" {
+		t.Errorf("api unheard: %+v", ov.Shows[0].Unheard)
 	}
 
 	// Play now: no active device -> 409 with devices, then with a device -> 200.

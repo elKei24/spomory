@@ -210,6 +210,17 @@ type Album struct {
 // ArtistNames joins the artist names.
 func (a Album) ArtistNames() string { return artistNames(a.Artists) }
 
+// ArtistIDs joins the artist ids with commas.
+func (a Album) ArtistIDs() string {
+	ids := make([]string, 0, len(a.Artists))
+	for _, ar := range a.Artists {
+		if ar.ID != "" {
+			ids = append(ids, ar.ID)
+		}
+	}
+	return strings.Join(ids, ",")
+}
+
 // Cover returns the URL of the smallest image that is at least 300px wide,
 // or the first image if none is.
 func (a Album) Cover() string {
@@ -321,6 +332,26 @@ func (c *Client) Album(ctx context.Context, access, id string) (Album, error) {
 	var a Album
 	err := c.get(ctx, access, "/albums/"+url.PathEscape(id), nil, &a)
 	return a, err
+}
+
+// ArtistAlbumsPageSize is the largest page the artist-albums endpoint allows.
+const ArtistAlbumsPageSize = 10
+
+// ArtistAlbums returns one page of an artist's albums and compilations
+// (singles and appearances excluded) plus the total count. Spotify returns
+// newest releases first.
+func (c *Client) ArtistAlbums(ctx context.Context, access, artistID string, offset int) ([]Album, int, error) {
+	q := url.Values{
+		"include_groups": {"album,compilation"},
+		"limit":          {strconv.Itoa(ArtistAlbumsPageSize)},
+		"offset":         {strconv.Itoa(offset)},
+	}
+	var out struct {
+		Items []Album `json:"items"`
+		Total int     `json:"total"`
+	}
+	err := c.get(ctx, access, "/artists/"+url.PathEscape(artistID)+"/albums", q, &out)
+	return out.Items, out.Total, err
 }
 
 // Devices lists the user's available devices.

@@ -114,19 +114,16 @@ func (a *App) Rules(ctx context.Context, userID int64) ([]shows.Rule, error) {
 	return rules, nil
 }
 
-// RebuildEpisodes re-matches every album the user played against their rules.
+// RebuildEpisodes re-matches every cached album (played or discovered)
+// against the user's rules.
 func (a *App) RebuildEpisodes(ctx context.Context, userID int64) error {
 	rules, err := a.Rules(ctx, userID)
 	if err != nil {
 		return err
 	}
-	played, err := a.Store.ListPlayedAlbums(ctx, userID, false)
+	albums, err := a.Store.ListAlbums(ctx)
 	if err != nil {
 		return err
-	}
-	albums := make([]store.Album, len(played))
-	for i, p := range played {
-		albums[i] = p.Album
 	}
 	return a.Store.ReplaceEpisodes(ctx, userID, shows.Assign(userID, rules, albums))
 }
@@ -134,7 +131,8 @@ func (a *App) RebuildEpisodes(ctx context.Context, userID int64) error {
 // ShowSummary is one show's state for the overview.
 type ShowSummary struct {
 	Show       store.Show
-	Current    *store.EpisodeProgress // episode to continue, nil if nothing known
+	Current    *store.EpisodeProgress  // episode to continue, nil if nothing heard yet
+	Unheard    []store.EpisodeProgress // known episodes never played, newest first
 	Done       int
 	InProgress int
 	Episodes   []store.EpisodeProgress
@@ -165,14 +163,21 @@ func (a *App) ShowDetail(ctx context.Context, userID int64, sh store.Show) (Show
 	}
 	s := ShowSummary{Show: sh, Episodes: eps}
 	// Current = the most recently heard episode that is not done; if all are
-	// done, the most recently heard one.
-	byRecency := make([]*store.EpisodeProgress, len(eps))
+	// done, the most recently heard one. Unheard episodes are listed apart.
+	var byRecency []*store.EpisodeProgress
 	for i := range eps {
-		byRecency[i] = &eps[i]
-		if eps[i].Done() {
+		e := &eps[i]
+		switch {
+		case e.Unheard() && !e.ManualDone:
+			s.Unheard = append(s.Unheard, *e)
+			continue
+		case e.Done():
 			s.Done++
-		} else {
+		default:
 			s.InProgress++
+		}
+		if !e.Unheard() {
+			byRecency = append(byRecency, e)
 		}
 	}
 	sort.SliceStable(byRecency, func(i, j int) bool { return byRecency[i].LastPlayedAt.After(byRecency[j].LastPlayedAt) })

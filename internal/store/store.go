@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -114,7 +116,31 @@ CREATE TABLE IF NOT EXISTS gaps (
 `
 
 func (s *Store) migrate() error {
-	_, err := s.db.Exec(schema)
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	return s.addColumnIfMissing("albums", "artist_ids", "TEXT NOT NULL DEFAULT ''")
+}
+
+func (s *Store) addColumnIfMissing(table, column, def string) error {
+	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + def)
 	return err
 }
 
@@ -273,6 +299,7 @@ type Album struct {
 	ID          string
 	Name        string
 	Artists     string
+	ArtistIDs   string // comma-separated Spotify artist ids
 	TotalTracks int
 	ReleaseDate string
 	ImageURL    string
@@ -283,11 +310,13 @@ type Album struct {
 // UpsertAlbum stores album metadata.
 func (s *Store) UpsertAlbum(ctx context.Context, a Album) error {
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO albums (id, name, artists, total_tracks, release_date, image_url, spotify_url, fetched_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(id) DO UPDATE SET name = excluded.name, artists = excluded.artists, total_tracks = excluded.total_tracks,
-  release_date = excluded.release_date, image_url = excluded.image_url, spotify_url = excluded.spotify_url, fetched_at = excluded.fetched_at`,
-		a.ID, a.Name, a.Artists, a.TotalTracks, a.ReleaseDate, a.ImageURL, a.SpotifyURL, time.Now().UnixMilli())
+INSERT INTO albums (id, name, artists, artist_ids, total_tracks, release_date, image_url, spotify_url, fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, artists = excluded.artists,
+  artist_ids = CASE WHEN excluded.artist_ids = '' THEN albums.artist_ids ELSE excluded.artist_ids END,
+  total_tracks = excluded.total_tracks, release_date = excluded.release_date, image_url = excluded.image_url,
+  spotify_url = excluded.spotify_url, fetched_at = excluded.fetched_at`,
+		a.ID, a.Name, a.Artists, a.ArtistIDs, a.TotalTracks, a.ReleaseDate, a.ImageURL, a.SpotifyURL, time.Now().UnixMilli())
 	return err
 }
 
@@ -309,6 +338,91 @@ func (s *Store) MissingAlbums(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// ListAlbums returns every cached album.
+func (s *Store) ListAlbums(ctx context.Context) ([]Album, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, artists, artist_ids, total_tracks, release_date, image_url, spotify_url, fetched_at FROM albums`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Album
+	for rows.Next() {
+		var a Album
+		var fetched int64
+		if err := rows.Scan(&a.ID, &a.Name, &a.Artists, &a.ArtistIDs, &a.TotalTracks, &a.ReleaseDate, &a.ImageURL, &a.SpotifyURL, &fetched); err != nil {
+			return nil, err
+		}
+		a.FetchedAt = time.UnixMilli(fetched)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// KnownAlbums reports which of the given ids are cached.
+func (s *Store) KnownAlbums(ctx context.Context, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		var one int
+		err := s.db.QueryRowContext(ctx, `SELECT 1 FROM albums WHERE id = ?`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, nil
+}
+
+// ShowArtistIDs returns the Spotify artist ids of the albums matched to a
+// show, most frequent first, and the ids of matched albums whose artist ids
+// are still unknown.
+func (s *Store) ShowArtistIDs(ctx context.Context, userID, showID int64) (artistIDs []string, albumsWithout []string, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.artist_ids FROM episodes e JOIN albums a ON a.id = e.album_id WHERE e.user_id = ? AND e.show_id = ?`, userID, showID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var albumID, ids string
+		if err := rows.Scan(&albumID, &ids); err != nil {
+			return nil, nil, err
+		}
+		if ids == "" {
+			albumsWithout = append(albumsWithout, albumID)
+			continue
+		}
+		for _, id := range splitIDs(ids) {
+			counts[id]++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	for id := range counts {
+		artistIDs = append(artistIDs, id)
+	}
+	sort.Slice(artistIDs, func(i, j int) bool {
+		if counts[artistIDs[i]] != counts[artistIDs[j]] {
+			return counts[artistIDs[i]] > counts[artistIDs[j]]
+		}
+		return artistIDs[i] < artistIDs[j]
+	})
+	return artistIDs, albumsWithout, nil
+}
+
+func splitIDs(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // PlayedAlbum is an album with the user's play statistics.
 type PlayedAlbum struct {
 	Album
@@ -320,7 +434,7 @@ type PlayedAlbum struct {
 // If unassignedOnly is set, albums already matched to a show are omitted.
 func (s *Store) ListPlayedAlbums(ctx context.Context, userID int64, unassignedOnly bool) ([]PlayedAlbum, error) {
 	q := `
-SELECT a.id, a.name, a.artists, a.total_tracks, a.release_date, a.image_url, a.spotify_url, a.fetched_at,
+SELECT a.id, a.name, a.artists, a.artist_ids, a.total_tracks, a.release_date, a.image_url, a.spotify_url, a.fetched_at,
        COUNT(p.id), MAX(p.played_at)
 FROM plays p JOIN albums a ON a.id = p.album_id
 WHERE p.user_id = ?`
@@ -341,7 +455,7 @@ WHERE p.user_id = ?`
 	for rows.Next() {
 		var a PlayedAlbum
 		var fetched, last int64
-		if err := rows.Scan(&a.ID, &a.Name, &a.Artists, &a.TotalTracks, &a.ReleaseDate, &a.ImageURL, &a.SpotifyURL, &fetched, &a.PlayCount, &last); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Artists, &a.ArtistIDs, &a.TotalTracks, &a.ReleaseDate, &a.ImageURL, &a.SpotifyURL, &fetched, &a.PlayCount, &last); err != nil {
 			return nil, err
 		}
 		a.FetchedAt = time.UnixMilli(fetched)
@@ -478,7 +592,9 @@ func (s *Store) SetManualDone(ctx context.Context, userID, showID int64, albumID
 	return err
 }
 
-// EpisodeProgress is the derived listening state of one episode.
+// EpisodeProgress is the derived listening state of one episode. An episode
+// discovered from Spotify but never played has PlayCount 0 and zero Last*
+// fields.
 type EpisodeProgress struct {
 	ShowID        int64
 	AlbumID       string
@@ -502,6 +618,9 @@ type EpisodeProgress struct {
 	ManualDone    bool
 }
 
+// Unheard reports whether no play of the episode is recorded.
+func (e EpisodeProgress) Unheard() bool { return e.PlayCount == 0 }
+
 // Done reports whether the episode counts as finished: marked manually, or
 // the last track of a single-disc album has been played.
 func (e EpisodeProgress) Done() bool {
@@ -521,8 +640,8 @@ SELECT e.show_id, e.album_id, e.episode_number, e.part, e.manual_done,
        f.disc_number, f.track_number, f.n
 FROM episodes e
 JOIN albums a ON a.id = e.album_id
-JOIN plays lp ON lp.id = (SELECT id FROM plays WHERE user_id = e.user_id AND album_id = e.album_id ORDER BY played_at DESC, id DESC LIMIT 1)
-JOIN (SELECT album_id, disc_number, track_number, n FROM (
+LEFT JOIN plays lp ON lp.id = (SELECT id FROM plays WHERE user_id = e.user_id AND album_id = e.album_id ORDER BY played_at DESC, id DESC LIMIT 1)
+LEFT JOIN (SELECT album_id, disc_number, track_number, n FROM (
         SELECT album_id, disc_number, track_number, COUNT(*) OVER (PARTITION BY album_id) AS n,
                ROW_NUMBER() OVER (PARTITION BY album_id ORDER BY disc_number DESC, track_number DESC) AS rn
         FROM plays WHERE user_id = ?) WHERE rn = 1) f ON f.album_id = e.album_id
@@ -535,14 +654,20 @@ ORDER BY e.episode_number DESC, e.part`, userID, userID, showID)
 	var out []EpisodeProgress
 	for rows.Next() {
 		var p EpisodeProgress
-		var played int64
+		var trackID, trackName, artists sql.NullString
+		var lastDisc, lastTrack, played, fDisc, fTrack, n sql.NullInt64
 		if err := rows.Scan(&p.ShowID, &p.AlbumID, &p.EpisodeNumber, &p.Part, &p.ManualDone,
 			&p.AlbumName, &p.AlbumArtists, &p.ImageURL, &p.TotalTracks, &p.ReleaseDate,
-			&p.LastTrackID, &p.LastTrackName, &p.LastArtists, &p.LastDisc, &p.LastTrack, &played,
-			&p.FurthestDisc, &p.FurthestTrack, &p.PlayCount); err != nil {
+			&trackID, &trackName, &artists, &lastDisc, &lastTrack, &played,
+			&fDisc, &fTrack, &n); err != nil {
 			return nil, err
 		}
-		p.LastPlayedAt = time.UnixMilli(played)
+		if played.Valid { // heard at least once
+			p.LastTrackID, p.LastTrackName, p.LastArtists = trackID.String, trackName.String, artists.String
+			p.LastDisc, p.LastTrack = int(lastDisc.Int64), int(lastTrack.Int64)
+			p.LastPlayedAt = time.UnixMilli(played.Int64)
+			p.FurthestDisc, p.FurthestTrack, p.PlayCount = int(fDisc.Int64), int(fTrack.Int64), int(n.Int64)
+		}
 		out = append(out, p)
 	}
 	return out, rows.Err()

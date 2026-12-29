@@ -8,7 +8,8 @@ Spotify only exposes your last 50 played tracks and has no "resume" position
 for albums. spomory connects to your Spotify account, polls that history every
 15 minutes into its own database, matches the albums against the shows you
 define, and shows per show: which episode, which track, when, with a
-**Continue in Spotify** link and a **Play now** button.
+**Continue in Spotify** link and a **Play now** button. It also lists new,
+unheard episodes with their release dates.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -80,6 +81,10 @@ Add it to your phone's home screen: the page is an installable web app.
   at any time; episodes are re-derived from the stored history.
 - Per episode, the **last played track** is the resume point and the furthest
   track decides whether the episode is finished (or you mark it done).
+- Every six hours, and whenever a show rule changes, spomory asks Spotify for
+  the newest albums of each show's artist and lists the episodes you have not
+  played yet as **New**, with their release dates. Skip one and it disappears
+  from that list.
 - **Continue in Spotify** opens the album in the Spotify app with that track
   highlighted. **Play now** starts the album at that track on your active
   Spotify device through the Web API, or lets you pick a device.

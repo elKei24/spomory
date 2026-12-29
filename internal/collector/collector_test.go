@@ -154,3 +154,55 @@ func TestTokenRefresh(t *testing.T) {
 		t.Errorf("refresh token not rotated: %q", r)
 	}
 }
+
+func TestDiscoverFindsUnheardEpisodes(t *testing.T) {
+	fake, a, c, uid := setup(t)
+	ctx := context.Background()
+	fake.Demo(time.Now())
+	if _, err := a.Store.CreateShow(ctx, store.Show{UserID: uid, Name: "ASOT", TitlePattern: `^ASOT\s*(?P<episode>\d+)`, ArtistFilter: "Armin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PollUser(ctx, uid); err != nil { // polls and, first time, discovers
+		t.Fatal(err)
+	}
+	st := c.Status(uid)
+	if st.LastDiscoveryError != "" || st.NewEpisodes != 2 {
+		t.Fatalf("discovery status: %+v", st)
+	}
+	ov, err := a.Overview(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := ov[0]
+	if len(s.Unheard) != 2 || s.Unheard[0].EpisodeNumber != 1252 || s.Unheard[1].EpisodeNumber != 1251 {
+		t.Fatalf("unheard: %+v", s.Unheard)
+	}
+	if s.Unheard[0].ReleaseDate != "2026-12-24" || s.Unheard[0].TotalTracks != 29 || !s.Unheard[0].Unheard() {
+		t.Errorf("unheard[0]: %+v", s.Unheard[0])
+	}
+	if s.Current == nil || s.Current.EpisodeNumber != 1250 {
+		t.Errorf("current should still be the last heard episode, got %+v", s.Current)
+	}
+	if s.Done != 1 || s.InProgress != 2 {
+		t.Errorf("counts done=%d inprogress=%d", s.Done, s.InProgress)
+	}
+	// The single by the same artist is not an episode and must not be cached.
+	known, _ := a.Store.KnownAlbums(ctx, []string{"armin-single", "asot1251"})
+	if known["armin-single"] || !known["asot1251"] {
+		t.Errorf("known albums: %+v", known)
+	}
+	// A second discovery finds nothing new and does not duplicate.
+	access, _ := a.AccessToken(ctx, uid)
+	c.Discover(ctx, uid, access)
+	if st := c.Status(uid); st.NewEpisodes != 0 || st.LastDiscoveryError != "" {
+		t.Errorf("second discovery: %+v", st)
+	}
+	// Skipping an unheard episode takes it out of the new list.
+	if err := a.Store.SetManualDone(ctx, uid, s.Show.ID, "asot1252", true); err != nil {
+		t.Fatal(err)
+	}
+	ov, _ = a.Overview(ctx, uid)
+	if len(ov[0].Unheard) != 1 || ov[0].Done != 2 {
+		t.Errorf("after skip: unheard=%d done=%d", len(ov[0].Unheard), ov[0].Done)
+	}
+}
