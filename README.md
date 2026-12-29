@@ -78,6 +78,19 @@ Add it to your phone's home screen: the page is an installable web app.
 | `DATA_DIR` | `./data` (`/data` in Docker) | Holds `spomory.db`. |
 | `POLL_INTERVAL` | `15m` | How often Spotify's history is fetched. 50 tracks is roughly three hours of listening, so anything up to `1h` is safe. |
 
+## Monitoring
+
+`GET /healthz` answers `200 ok` while the database responds and
+`503 unhealthy` otherwise. It needs no sign-in and reveals nothing, so point
+an uptime monitor at `<BASE_URL>/healthz`. The container image declares a
+`HEALTHCHECK` that probes it (`spomory -healthcheck`, since the image has no
+shell or curl); `docker ps` shows the result. Plain Docker does not restart
+an unhealthy container by itself; use an orchestrator or a watcher such as
+[autoheal](https://github.com/willfarrell/docker-autoheal) for that. The
+check covers the process and its database only: a Spotify connection that
+stopped working is shown on the **Settings** page instead, since a restart
+would not fix it.
+
 ## How it works
 
 - Every poll calls Spotify's recently-played endpoint with a cursor and stores
