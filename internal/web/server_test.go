@@ -193,7 +193,8 @@ func get(t *testing.T, c *http.Client, url string, want int) string {
 }
 
 // A session cookie of a disconnected account must not sign in the account
-// that gets the same row id afterwards: SQLite reuses deleted ids.
+// that connects afterwards. With integer rowids SQLite would hand the next
+// account the deleted id; user ids are random UUIDs for this reason.
 func TestStaleSessionAfterDisconnect(t *testing.T) {
 	fake, srv := newTestServer(t)
 	alice := newClient()

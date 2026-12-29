@@ -38,13 +38,13 @@ type Collector struct {
 	Interval time.Duration
 
 	mu     sync.Mutex
-	status map[int64]*Status
+	status map[string]*Status
 	wake   chan struct{}
 }
 
 // New creates a collector.
 func New(a *app.App, interval time.Duration) *Collector {
-	return &Collector{App: a, Interval: interval, status: map[int64]*Status{}, wake: make(chan struct{}, 1)}
+	return &Collector{App: a, Interval: interval, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
 }
 
 // Run polls all users every Interval until ctx is cancelled. A call to
@@ -74,7 +74,7 @@ func (c *Collector) PollNow() {
 }
 
 // Status returns the last known status for a user.
-func (c *Collector) Status(userID int64) Status {
+func (c *Collector) Status(userID string) Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if s := c.status[userID]; s != nil {
@@ -83,7 +83,7 @@ func (c *Collector) Status(userID int64) Status {
 	return Status{}
 }
 
-func (c *Collector) setStatus(userID int64, f func(*Status)) {
+func (c *Collector) setStatus(userID string, f func(*Status)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.status[userID]
@@ -112,7 +112,7 @@ func (c *Collector) pollAll(ctx context.Context) {
 
 // PollUser fetches new plays for one user, fills the album cache and
 // re-derives the episodes.
-func (c *Collector) PollUser(ctx context.Context, userID int64) error {
+func (c *Collector) PollUser(ctx context.Context, userID string) error {
 	if until := c.Status(userID).PausedUntil; time.Now().Before(until) {
 		return nil
 	}
@@ -146,7 +146,7 @@ func (c *Collector) PollUser(ctx context.Context, userID int64) error {
 	return nil
 }
 
-func (c *Collector) pollUser(ctx context.Context, userID int64) (int, error) {
+func (c *Collector) pollUser(ctx context.Context, userID string) (int, error) {
 	u, err := c.App.Store.GetUser(ctx, userID)
 	if err != nil {
 		return 0, err
@@ -233,7 +233,7 @@ func (c *Collector) pollUser(ctx context.Context, userID int64) (int, error) {
 // episodes, keeps the ones the show's rule matches and stops as soon as a
 // page holds only known episodes. Errors are reported in the status, not
 // returned, so a failing discovery never blocks history collection.
-func (c *Collector) Discover(ctx context.Context, userID int64, access string) {
+func (c *Collector) Discover(ctx context.Context, userID string, access string) {
 	found, err := c.discover(ctx, userID, access)
 	c.setStatus(userID, func(s *Status) {
 		s.LastDiscovery = time.Now()
@@ -248,7 +248,7 @@ func (c *Collector) Discover(ctx context.Context, userID int64, access string) {
 	}
 }
 
-func (c *Collector) discover(ctx context.Context, userID int64, access string) (int, error) {
+func (c *Collector) discover(ctx context.Context, userID string, access string) (int, error) {
 	rules, err := c.App.Rules(ctx, userID)
 	if err != nil {
 		return 0, err

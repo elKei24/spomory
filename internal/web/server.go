@@ -249,34 +249,13 @@ func (s *Server) currentUser(r *http.Request) *store.User {
 	if err != nil {
 		return nil
 	}
-	idStr, createdStr, ok := strings.Cut(v, ":")
-	if !ok {
-		return nil
-	}
-	id, err := strconv.ParseInt(idStr, 10, 64)
+	// The id is a random UUID, so a session of a disconnected account can
+	// never name whoever connects next (see store.User).
+	u, err := s.App.Store.GetUser(r.Context(), v)
 	if err != nil {
-		return nil
-	}
-	created, err := strconv.ParseInt(createdStr, 10, 64)
-	if err != nil {
-		return nil
-	}
-	u, err := s.App.Store.GetUser(r.Context(), id)
-	if err != nil {
-		return nil
-	}
-	// SQLite reuses the id of a deleted row, so a cookie must also name the
-	// row's creation time: a session of an account that was disconnected
-	// must not become the session of whoever connects next.
-	if u.CreatedAt.UnixMilli() != created {
 		return nil
 	}
 	return &u
-}
-
-// sessionValue is what the session cookie signs for a user.
-func sessionValue(u store.User) string {
-	return strconv.FormatInt(u.ID, 10) + ":" + strconv.FormatInt(u.CreatedAt.UnixMilli(), 10)
 }
 
 func (s *Server) withUser(h func(http.ResponseWriter, *http.Request, *store.User)) http.HandlerFunc {
@@ -372,7 +351,7 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.setCookie(w, sessionCookie, s.App.Secrets.Sign(sessionValue(u), time.Now().Add(sessionTTL)), sessionTTL)
+	s.setCookie(w, sessionCookie, s.App.Secrets.Sign(u.ID, time.Now().Add(sessionTTL)), sessionTTL)
 
 	// Import the current history right away so the first page has content.
 	pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -508,7 +487,7 @@ func (s *Server) showUpdate(w http.ResponseWriter, r *http.Request, u *store.Use
 
 // rulesChanged re-derives the episodes and looks for new episodes of the
 // (possibly new) shows right away, instead of at the next scheduled discovery.
-func (s *Server) rulesChanged(ctx context.Context, userID int64) error {
+func (s *Server) rulesChanged(ctx context.Context, userID string) error {
 	if err := s.App.RebuildEpisodes(ctx, userID); err != nil {
 		return err
 	}

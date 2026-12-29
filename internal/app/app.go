@@ -24,15 +24,15 @@ type App struct {
 	Log     *slog.Logger
 
 	mu    sync.Mutex
-	locks map[int64]*sync.Mutex
+	locks map[string]*sync.Mutex
 }
 
 // New creates an App.
 func New(st *store.Store, sp *spotify.Client, box *secrets.Box, log *slog.Logger) *App {
-	return &App{Store: st, Spotify: sp, Secrets: box, Log: log, locks: map[int64]*sync.Mutex{}}
+	return &App{Store: st, Spotify: sp, Secrets: box, Log: log, locks: map[string]*sync.Mutex{}}
 }
 
-func (a *App) userLock(id int64) *sync.Mutex {
+func (a *App) userLock(id string) *sync.Mutex {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	l, ok := a.locks[id]
@@ -62,7 +62,7 @@ func (a *App) ConnectUser(ctx context.Context, profile spotify.User, tok spotify
 
 // AccessToken returns a valid access token for the user, refreshing and
 // persisting it when it is about to expire.
-func (a *App) AccessToken(ctx context.Context, userID int64) (string, error) {
+func (a *App) AccessToken(ctx context.Context, userID string) (string, error) {
 	l := a.userLock(userID)
 	l.Lock()
 	defer l.Unlock()
@@ -97,7 +97,7 @@ func (a *App) AccessToken(ctx context.Context, userID int64) (string, error) {
 }
 
 // Rules compiles the user's shows. Invalid rules are skipped and logged.
-func (a *App) Rules(ctx context.Context, userID int64) ([]shows.Rule, error) {
+func (a *App) Rules(ctx context.Context, userID string) ([]shows.Rule, error) {
 	shs, err := a.Store.ListShows(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (a *App) Rules(ctx context.Context, userID int64) ([]shows.Rule, error) {
 
 // RebuildEpisodes re-matches every cached album (played or discovered)
 // against the user's rules.
-func (a *App) RebuildEpisodes(ctx context.Context, userID int64) error {
+func (a *App) RebuildEpisodes(ctx context.Context, userID string) error {
 	rules, err := a.Rules(ctx, userID)
 	if err != nil {
 		return err
@@ -139,7 +139,7 @@ type ShowSummary struct {
 }
 
 // Overview returns all shows of a user with their current episode.
-func (a *App) Overview(ctx context.Context, userID int64) ([]ShowSummary, error) {
+func (a *App) Overview(ctx context.Context, userID string) ([]ShowSummary, error) {
 	shs, err := a.Store.ListShows(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (a *App) Overview(ctx context.Context, userID int64) ([]ShowSummary, error)
 }
 
 // ShowDetail computes a show's summary including all its episodes.
-func (a *App) ShowDetail(ctx context.Context, userID int64, sh store.Show) (ShowSummary, error) {
+func (a *App) ShowDetail(ctx context.Context, userID string, sh store.Show) (ShowSummary, error) {
 	eps, err := a.Store.ListEpisodeProgress(ctx, userID, sh.ID)
 	if err != nil {
 		return ShowSummary{}, err
