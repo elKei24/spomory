@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#1db954">
+<meta name="theme-color" content="#f08c3a">
 <title>{{.Title}}{{if ne .Title "spomory"}} · spomory{{end}}</title>
 <link rel="stylesheet" href="/static/pico.min.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -29,6 +29,10 @@
   {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
   {{template "content" .}}
 </main>
+<footer class="container">
+  <p>spomory is an independent project and is not affiliated with, endorsed or sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
+  Album names, track names and cover art are provided by Spotify.</p>
+</footer>
 <dialog id="devices">
   <article>
     <header><strong>No active Spotify device</strong></header>
@@ -40,3 +44,4 @@
 <script src="/static/app.js" defer></script>
 </body>
 </html>
+{{define "spotifylink"}}<a role="button" href="{{.URL}}" class="spotify"><img src="/static/spotify-icon-white.svg" alt="" width="21" height="21"> {{.Label}}</a>{{end}}

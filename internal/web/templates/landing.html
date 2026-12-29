@@ -1,11 +1,24 @@
 {{define "content"}}
 <section class="hero">
   <h1>Where was I?</h1>
-  <p>Spotify forgets where you stopped in a two-hour radio show once you play anything else.
-  spomory keeps its own listening history for the shows you follow and shows you,
-  per show, which episode and which track you are on, with a link that continues right there.</p>
-  <a role="button" href="/auth/login" class="spotify">Connect Spotify</a>
-  <p class="muted">Needs the scopes <em>recently played</em>, <em>playback state</em> and <em>modify playback</em>.
-  Your tokens are stored encrypted on this server only.</p>
+  <p>A memory for the radio shows you follow on Spotify. Once you play anything else, Spotify
+  forgets where you stopped in a two-hour episode. spomory keeps its own listening history for
+  your shows and tells you, per show, which episode and which track you are on, with a link that
+  continues right there.</p>
+  <a role="button" href="/auth/login">Connect Spotify</a>
+  <p class="muted small">Asks Spotify for permission to read your recently played tracks and playback state and to start playback.</p>
+  <details class="privacy" id="privacy">
+    <summary>What spomory stores, and where</summary>
+    <ul>
+      <li><strong>Where:</strong> only in a database on the server that runs this instance. Nothing is sent anywhere but Spotify, and spomory sends Spotify only the requests needed to read your history and control playback.</li>
+      <li><strong>Account:</strong> your Spotify user id and display name, and the access tokens Spotify issues, encrypted at rest.</li>
+      <li><strong>Listening history:</strong> for each play Spotify reports while you are connected: time, track, artists, album and track number. This is what makes resuming possible; Spotify itself keeps only your last 50 plays.</li>
+      <li><strong>Catalogue data:</strong> the name, artists, release date, track count and cover image address of the albums involved, cached so pages load without asking Spotify every time.</li>
+      <li><strong>Your show rules</strong> and which episodes you marked done or skipped.</li>
+      <li><strong>Cookies:</strong> one signed session cookie that keeps you signed in. Cover images are loaded from Spotify's servers by your browser.</li>
+      <li><strong>Retention and deletion:</strong> kept while your account is connected. <em>Disconnect &amp; delete data</em> in the settings removes everything about you immediately.</li>
+      <li><strong>Contact:</strong> whoever runs this instance; the source is at <a href="https://github.com/elKei24/spomory">github.com/elKei24/spomory</a>.</li>
+    </ul>
+  </details>
 </section>
 {{end}}

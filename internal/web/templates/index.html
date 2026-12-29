@@ -12,7 +12,7 @@
 {{range .Shows}}
   <article class="card">
     {{with .Current}}
-    <a class="cover" href="/shows/{{.ShowID}}">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
+    <a class="cover" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
     {{else}}<a class="cover" href="/shows/{{.Show.ID}}"><span class="nocover"></span></a>{{end}}
     <div class="body">
       <hgroup>
@@ -32,15 +32,15 @@
       <p class="muted small">{{.Done}} finished · {{.InProgress}} in progress</p>
       {{with .Current}}{{if not .Done}}
       <div class="actions">
-        <a role="button" href="{{resumeURL .AlbumID .LastTrackID}}" class="spotify">Continue in Spotify</a>
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}">Play now</button>
+        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
+        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}" title="Start on your active Spotify device without leaving this page">Play on device</button>
       </div>
       {{end}}{{end}}
       {{if .Unheard}}
       <ul class="unheard">
         {{range take 3 .Unheard}}
         <li><span class="badge">New</span> <a href="{{resumeURL .AlbumID ""}}">Episode {{epLabel .}}</a> <span class="muted small">· released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
-          <button class="link small" data-play data-album="{{.AlbumID}}" data-track="">Play</button></li>
+          <button class="link small" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play on device</button></li>
         {{end}}
         {{if gt (len .Unheard) 3}}<li class="muted small"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
       </ul>

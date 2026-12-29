@@ -1,14 +1,17 @@
 # spomory
 
-**Spo**tify me**mory**: remembers how far you got in the radio-show episodes
-you listen to on Spotify (ASOT, FSOE, ABGT, …) and lets you continue exactly
+A memory for the radio shows you follow on Spotify: spomory remembers how far
+you got in each episode (ASOT, FSOE, ABGT, …) and lets you continue exactly
 there.
+
+spomory is an independent project and is not affiliated with, endorsed or
+sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
 
 Spotify only exposes your last 50 played tracks and has no "resume" position
 for albums. spomory connects to your Spotify account, polls that history every
 15 minutes into its own database, matches the albums against the shows you
 define, and shows per show: which episode, which track, when, with a
-**Continue in Spotify** link and a **Play now** button. It also lists new,
+**Play on Spotify** link and a **Play on device** button. It also lists new,
 unheard episodes with their release dates.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
@@ -85,9 +88,21 @@ Add it to your phone's home screen: the page is an installable web app.
   the newest albums of each show's artist and lists the episodes you have not
   played yet as **New**, with their release dates. Skip one and it disappears
   from that list.
-- **Continue in Spotify** opens the album in the Spotify app with that track
-  highlighted. **Play now** starts the album at that track on your active
-  Spotify device through the Web API, or lets you pick a device.
+- **Play on Spotify** opens the album in the Spotify app with that track
+  highlighted. **Play on device** starts the album at that track on your
+  active Spotify device through the Web API, or lets you pick a device.
+
+## Privacy
+
+Everything stays in a SQLite database on the server you run; spomory talks to
+no one but Spotify. Stored per connected account: Spotify user id and display
+name, the OAuth tokens (encrypted at rest), the plays Spotify reported while
+connected (time, track, artists, album, track number), cached album metadata
+(name, artists, release date, track count, cover image URL), your show rules
+and done/skipped marks. One signed session cookie keeps you signed in. Cover
+images are loaded by the browser from Spotify's servers. **Disconnect &
+delete data** in the settings removes everything about you immediately; the
+same notice is shown on the sign-in page.
 
 ## Releases
 
@@ -103,6 +118,12 @@ arm64. Pull requests run the same checks and build the image without pushing.
 Dependencies (Go modules, the Go toolchain, action digests, release tooling)
 are kept current by a self-hosted Renovate run on Monday mornings; non-major
 updates are merged automatically once CI passes.
+
+## Licence
+
+[MIT](LICENSE). The Spotify icon in `internal/web/static/` is Spotify's, used
+under its [design guidelines](https://developer.spotify.com/documentation/design)
+to attribute Spotify content.
 
 ## Development
 

@@ -75,7 +75,6 @@ CREATE TABLE IF NOT EXISTS plays (
   track_number INTEGER NOT NULL,
   duration_ms  INTEGER NOT NULL,
   context_uri  TEXT    NOT NULL DEFAULT '',
-  raw_json     TEXT    NOT NULL,
   UNIQUE(user_id, played_at, track_id)
 );
 CREATE INDEX IF NOT EXISTS plays_user_album ON plays(user_id, album_id, played_at);
@@ -119,7 +118,24 @@ func (s *Store) migrate() error {
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
 	}
-	return s.addColumnIfMissing("albums", "artist_ids", "TEXT NOT NULL DEFAULT ''")
+	if err := s.addColumnIfMissing("albums", "artist_ids", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// Early versions kept Spotify's full JSON of every play; only the fields
+	// needed for resuming are stored now.
+	return s.dropColumnIfPresent("plays", "raw_json")
+}
+
+func (s *Store) dropColumnIfPresent(table, column string) error {
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	_, err := s.db.Exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + column)
+	return err
 }
 
 func (s *Store) addColumnIfMissing(table, column, def string) error {
@@ -253,7 +269,6 @@ type Play struct {
 	TrackNumber int
 	DurationMS  int
 	ContextURI  string
-	RawJSON     string
 }
 
 // InsertPlays stores plays, ignoring ones already known. It returns the
@@ -265,8 +280,8 @@ func (s *Store) InsertPlays(ctx context.Context, plays []Play) (int, error) {
 	}
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `
-INSERT OR IGNORE INTO plays (user_id, played_at, track_id, track_name, artists, album_id, disc_number, track_number, duration_ms, context_uri, raw_json)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+INSERT OR IGNORE INTO plays (user_id, played_at, track_id, track_name, artists, album_id, disc_number, track_number, duration_ms, context_uri)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return 0, err
 	}
@@ -274,7 +289,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	n := 0
 	for _, p := range plays {
 		res, err := stmt.ExecContext(ctx, p.UserID, p.PlayedAt.UnixMilli(), p.TrackID, p.TrackName, p.Artists, p.AlbumID,
-			p.DiscNumber, p.TrackNumber, p.DurationMS, p.ContextURI, p.RawJSON)
+			p.DiscNumber, p.TrackNumber, p.DurationMS, p.ContextURI)
 		if err != nil {
 			return 0, err
 		}
