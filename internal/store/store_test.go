@@ -1,0 +1,106 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func openTest(t *testing.T) (*Store, context.Context, int64) {
+	t.Helper()
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	u, err := s.UpsertUser(ctx, "spotify-u1", "U1", "r", "a", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, ctx, u.ID
+}
+
+func TestEpisodeProgress(t *testing.T) {
+	s, ctx, uid := openTest(t)
+	for _, a := range []Album{
+		{ID: "ep1", Name: "ASOT 1", Artists: "Armin", TotalTracks: 10},
+		{ID: "ep2", Name: "ASOT 2", Artists: "Armin", TotalTracks: 10},
+	} {
+		if err := s.UpsertAlbum(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	play := func(album string, track int, at time.Time) Play {
+		return Play{UserID: uid, PlayedAt: at, TrackID: album + "-" + string(rune('a'+track)), TrackName: "T", Artists: "A",
+			AlbumID: album, DiscNumber: 1, TrackNumber: track, DurationMS: 1000, RawJSON: "{}"}
+	}
+	plays := []Play{
+		// ep1 fully played
+		play("ep1", 8, base), play("ep1", 9, base.Add(time.Minute)), play("ep1", 10, base.Add(2*time.Minute)),
+		// ep2: skipped ahead to 7, then went back to 3 -> last=3, furthest=7
+		play("ep2", 7, base.Add(time.Hour)), play("ep2", 3, base.Add(2*time.Hour)),
+	}
+	n, err := s.InsertPlays(ctx, plays)
+	if err != nil || n != 5 {
+		t.Fatalf("InsertPlays: n=%d err=%v", n, err)
+	}
+	// Re-inserting is a no-op.
+	if n, _ := s.InsertPlays(ctx, plays); n != 0 {
+		t.Fatalf("duplicate insert added %d rows", n)
+	}
+	showID, err := s.CreateShow(ctx, Show{UserID: uid, Name: "ASOT", TitlePattern: `ASOT (\d+)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eps := []Episode{{ShowID: showID, AlbumID: "ep1", EpisodeNumber: 1}, {ShowID: showID, AlbumID: "ep2", EpisodeNumber: 2}}
+	if err := s.ReplaceEpisodes(ctx, uid, eps); err != nil {
+		t.Fatal(err)
+	}
+	prog, err := s.ListEpisodeProgress(ctx, uid, showID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prog) != 2 {
+		t.Fatalf("got %d episodes, want 2", len(prog))
+	}
+	e2, e1 := prog[0], prog[1]
+	if e2.EpisodeNumber != 2 || e1.EpisodeNumber != 1 {
+		t.Fatalf("order wrong: %d, %d", e2.EpisodeNumber, e1.EpisodeNumber)
+	}
+	if e2.LastTrack != 3 || e2.FurthestTrack != 7 || e2.Done() || e2.PlayCount != 2 {
+		t.Errorf("ep2: last=%d furthest=%d done=%v plays=%d", e2.LastTrack, e2.FurthestTrack, e2.Done(), e2.PlayCount)
+	}
+	if e1.LastTrack != 10 || !e1.Done() {
+		t.Errorf("ep1: last=%d done=%v", e1.LastTrack, e1.Done())
+	}
+	if !e2.LastPlayedAt.Equal(base.Add(2 * time.Hour)) {
+		t.Errorf("ep2 last played %v", e2.LastPlayedAt)
+	}
+
+	// Manual done survives a rebuild.
+	if err := s.SetManualDone(ctx, uid, showID, "ep2", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReplaceEpisodes(ctx, uid, eps); err != nil {
+		t.Fatal(err)
+	}
+	prog, _ = s.ListEpisodeProgress(ctx, uid, showID)
+	if !prog[0].ManualDone || !prog[0].Done() {
+		t.Errorf("manual done lost on rebuild")
+	}
+
+	// Unassigned listing excludes matched albums.
+	if err := s.UpsertAlbum(ctx, Album{ID: "pop", Name: "Pop", Artists: "P", TotalTracks: 12}); err != nil {
+		t.Fatal(err)
+	}
+	s.InsertPlays(ctx, []Play{play("pop", 1, base.Add(3*time.Hour))})
+	un, err := s.ListPlayedAlbums(ctx, uid, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(un) != 1 || un[0].ID != "pop" {
+		t.Errorf("unassigned = %+v", un)
+	}
+}

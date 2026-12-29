@@ -1,0 +1,46 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Gap}}<p class="warn">History between {{date .Gap.From}} and {{date .Gap.To}} may be incomplete (more than 50 tracks were played between two polls).</p>{{end}}
+{{if .Status.LastError}}<p class="warn">Last poll failed: {{.Status.LastError}}</p>{{end}}
+{{if not .Shows}}
+  <article>
+    <h2>No shows yet</h2>
+    <p>Pick the albums that are your shows from the <a href="/unassigned">unassigned albums</a> or add a rule in <a href="/settings">settings</a>.</p>
+  </article>
+{{end}}
+<div class="cards">
+{{range .Shows}}
+  <article class="card">
+    {{with .Current}}
+    <a class="cover" href="/shows/{{.ShowID}}">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
+    {{else}}<a class="cover" href="/shows/{{.Show.ID}}"><span class="nocover"></span></a>{{end}}
+    <div class="body">
+      <hgroup>
+        <h2><a href="/shows/{{.Show.ID}}">{{.Show.Name}}</a></h2>
+        {{with .Current}}
+          <p>Episode <strong>{{epLabel .}}</strong>
+          {{if .Done}}· finished{{else}}· {{position .}}{{end}}</p>
+        {{else}}<p>Nothing heard yet</p>{{end}}
+      </hgroup>
+      {{with .Current}}
+        {{if not .Done}}
+        <p class="track" title="{{.AlbumName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
+        <progress value="{{percent .}}" max="100"></progress>
+        {{end}}
+        <p class="muted small">last heard {{timeago .LastPlayedAt}}</p>
+      {{end}}
+      <p class="muted small">{{.Done}} finished · {{.InProgress}} in progress</p>
+      {{with .Current}}{{if not .Done}}
+      <div class="actions">
+        <a role="button" href="{{resumeURL .AlbumID .LastTrackID}}" class="spotify">Continue in Spotify</a>
+        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}">Play now</button>
+      </div>
+      {{end}}{{end}}
+    </div>
+  </article>
+{{end}}
+</div>
+<div class="muted small">Last checked Spotify {{timeago .Status.LastSuccess}}.
+<form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/"><button class="link">Check now</button></form></div>
+{{end}}
+{{end}}

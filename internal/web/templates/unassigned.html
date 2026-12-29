@@ -1,0 +1,38 @@
+{{define "content"}}
+{{with .Data}}
+<hgroup>
+  <h1>Unassigned albums</h1>
+  <p>Albums from your history that no show rule matches. Turn one into a show and every past and future episode is tracked.</p>
+</hgroup>
+{{if not .Likely}}{{if not .Other}}<p>Nothing here yet. Listen to something, then <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/unassigned"><button class="link">check Spotify now</button></form>.</p>{{end}}{{end}}
+{{if .Likely}}<h2>Looks like episodes</h2>{{template "albumlist" .Likely}}{{end}}
+{{if .Other}}<details><summary>Everything else ({{len .Other}})</summary>{{template "albumlist" .Other}}</details>{{end}}
+{{end}}
+{{end}}
+
+{{define "albumlist"}}
+<div class="episodes">
+{{range .}}
+  <article class="episode">
+    <div class="cover small">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</div>
+    <div class="body">
+      <h3>{{.Name}}</h3>
+      <p class="muted small">{{.Artists}} · {{.TotalTracks}} tracks · {{.PlayCount}} plays · last {{timeago .LastPlayedAt}}</p>
+      <details>
+        <summary role="button" class="outline small">Create show from this</summary>
+        <form method="post" action="/shows">
+          <input type="hidden" name="back" value="/unassigned">
+          <label>Show name <input name="name" required placeholder="A State of Trance"></label>
+          <label>Album title pattern
+            <input name="title_pattern" required value="{{suggestPattern .Name}}" spellcheck="false">
+            <small>Regular expression, case-insensitive. The group <code>(?P&lt;episode&gt;\d+)</code> captures the episode number; an optional <code>(?P&lt;part&gt;…)</code> captures a part.</small>
+          </label>
+          <label>Artist contains <input name="artist_filter" value="{{firstArtist .Artists}}"><small>Optional. Leave empty to match any artist.</small></label>
+          <button>Create show</button>
+        </form>
+      </details>
+    </div>
+  </article>
+{{end}}
+</div>
+{{end}}

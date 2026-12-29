@@ -4,7 +4,7 @@
 episodes you listen to on Spotify (ASOT, FSOE, ABGT, …) and gives you a
 one-click way to continue exactly there.
 
-Status: design draft, nothing implemented yet.
+Status: phases 0–2 implemented (see README for setup). Phase 3 is open.
 
 ## 1. Problem
 

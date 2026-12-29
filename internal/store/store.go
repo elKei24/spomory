@@ -1,0 +1,585 @@
+// Package store persists spomory's data in SQLite.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store wraps the database.
+type Store struct {
+	db *sql.DB
+}
+
+// ErrNotFound is returned when a row does not exist.
+var ErrNotFound = errors.New("not found")
+
+// Open opens (and migrates) the database file at path. Use ":memory:" for tests.
+func Open(path string) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	if path == ":memory:" {
+		dsn = "file::memory:?_pragma=foreign_keys(1)"
+	} else {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, err
+		}
+		dsn += "&_pragma=journal_mode(WAL)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// One connection: SQLite serialises writers anyway and this keeps the
+	// in-memory database shared between calls.
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+const schema = `
+CREATE TABLE IF NOT EXISTS users (
+  id                INTEGER PRIMARY KEY,
+  spotify_user_id   TEXT    NOT NULL UNIQUE,
+  display_name      TEXT    NOT NULL DEFAULT '',
+  refresh_token_enc TEXT    NOT NULL,
+  access_token_enc  TEXT    NOT NULL,
+  access_expires_at INTEGER NOT NULL,
+  history_cursor    INTEGER NOT NULL DEFAULT 0,
+  created_at        INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plays (
+  id           INTEGER PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  played_at    INTEGER NOT NULL,
+  track_id     TEXT    NOT NULL,
+  track_name   TEXT    NOT NULL,
+  artists      TEXT    NOT NULL,
+  album_id     TEXT    NOT NULL,
+  disc_number  INTEGER NOT NULL,
+  track_number INTEGER NOT NULL,
+  duration_ms  INTEGER NOT NULL,
+  context_uri  TEXT    NOT NULL DEFAULT '',
+  raw_json     TEXT    NOT NULL,
+  UNIQUE(user_id, played_at, track_id)
+);
+CREATE INDEX IF NOT EXISTS plays_user_album ON plays(user_id, album_id, played_at);
+CREATE TABLE IF NOT EXISTS albums (
+  id           TEXT    PRIMARY KEY,
+  name         TEXT    NOT NULL,
+  artists      TEXT    NOT NULL,
+  total_tracks INTEGER NOT NULL,
+  release_date TEXT    NOT NULL DEFAULT '',
+  image_url    TEXT    NOT NULL DEFAULT '',
+  spotify_url  TEXT    NOT NULL DEFAULT '',
+  fetched_at   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shows (
+  id            INTEGER PRIMARY KEY,
+  user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name          TEXT    NOT NULL,
+  title_pattern TEXT    NOT NULL,
+  artist_filter TEXT    NOT NULL DEFAULT '',
+  sort_order    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS episodes (
+  show_id        INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+  album_id       TEXT    NOT NULL REFERENCES albums(id),
+  user_id        INTEGER NOT NULL,
+  episode_number INTEGER NOT NULL,
+  part           TEXT    NOT NULL DEFAULT '',
+  manual_done    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (show_id, album_id)
+);
+CREATE TABLE IF NOT EXISTS gaps (
+  id         INTEGER PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_ts    INTEGER NOT NULL,
+  to_ts      INTEGER NOT NULL,
+  noticed_at INTEGER NOT NULL
+);
+`
+
+func (s *Store) migrate() error {
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+// --- users -----------------------------------------------------------------
+
+// User is a connected Spotify account. Tokens are stored encrypted.
+type User struct {
+	ID              int64
+	SpotifyUserID   string
+	DisplayName     string
+	RefreshTokenEnc string
+	AccessTokenEnc  string
+	AccessExpiresAt time.Time
+	HistoryCursor   int64 // ms timestamp of newest stored play, 0 = none
+	CreatedAt       time.Time
+}
+
+// UpsertUser creates or updates the user identified by spotifyUserID and
+// returns the stored row.
+func (s *Store) UpsertUser(ctx context.Context, spotifyUserID, displayName, refreshEnc, accessEnc string, expires time.Time) (User, error) {
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO users (spotify_user_id, display_name, refresh_token_enc, access_token_enc, access_expires_at, created_at)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(spotify_user_id) DO UPDATE SET
+  display_name = excluded.display_name,
+  refresh_token_enc = excluded.refresh_token_enc,
+  access_token_enc = excluded.access_token_enc,
+  access_expires_at = excluded.access_expires_at`,
+		spotifyUserID, displayName, refreshEnc, accessEnc, expires.UnixMilli(), time.Now().UnixMilli())
+	if err != nil {
+		return User{}, err
+	}
+	return s.userWhere(ctx, "spotify_user_id = ?", spotifyUserID)
+}
+
+// GetUser returns a user by id.
+func (s *Store) GetUser(ctx context.Context, id int64) (User, error) {
+	return s.userWhere(ctx, "id = ?", id)
+}
+
+// ListUsers returns all users.
+func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+const userCols = `id, spotify_user_id, display_name, refresh_token_enc, access_token_enc, access_expires_at, history_cursor, created_at`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanUser(r scanner) (User, error) {
+	var u User
+	var exp, created int64
+	err := r.Scan(&u.ID, &u.SpotifyUserID, &u.DisplayName, &u.RefreshTokenEnc, &u.AccessTokenEnc, &exp, &u.HistoryCursor, &created)
+	u.AccessExpiresAt = time.UnixMilli(exp)
+	u.CreatedAt = time.UnixMilli(created)
+	return u, err
+}
+
+func (s *Store) userWhere(ctx context.Context, where string, arg any) (User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE `+where, arg))
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return u, err
+}
+
+// UpdateTokens stores freshly refreshed tokens.
+func (s *Store) UpdateTokens(ctx context.Context, userID int64, refreshEnc, accessEnc string, expires time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET refresh_token_enc = ?, access_token_enc = ?, access_expires_at = ? WHERE id = ?`,
+		refreshEnc, accessEnc, expires.UnixMilli(), userID)
+	return err
+}
+
+// UpdateCursor stores the recently-played `after` cursor.
+func (s *Store) UpdateCursor(ctx context.Context, userID int64, cursor int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET history_cursor = ? WHERE id = ?`, cursor, userID)
+	return err
+}
+
+// DeleteUser removes a user and everything that belongs to them.
+func (s *Store) DeleteUser(ctx context.Context, userID int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
+	return err
+}
+
+// --- plays -----------------------------------------------------------------
+
+// Play is one recently-played entry.
+type Play struct {
+	UserID      int64
+	PlayedAt    time.Time
+	TrackID     string
+	TrackName   string
+	Artists     string
+	AlbumID     string
+	DiscNumber  int
+	TrackNumber int
+	DurationMS  int
+	ContextURI  string
+	RawJSON     string
+}
+
+// InsertPlays stores plays, ignoring ones already known. It returns the
+// number of new rows.
+func (s *Store) InsertPlays(ctx context.Context, plays []Play) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `
+INSERT OR IGNORE INTO plays (user_id, played_at, track_id, track_name, artists, album_id, disc_number, track_number, duration_ms, context_uri, raw_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+	n := 0
+	for _, p := range plays {
+		res, err := stmt.ExecContext(ctx, p.UserID, p.PlayedAt.UnixMilli(), p.TrackID, p.TrackName, p.Artists, p.AlbumID,
+			p.DiscNumber, p.TrackNumber, p.DurationMS, p.ContextURI, p.RawJSON)
+		if err != nil {
+			return 0, err
+		}
+		if a, _ := res.RowsAffected(); a > 0 {
+			n++
+		}
+	}
+	return n, tx.Commit()
+}
+
+// CountPlays returns the number of stored plays for a user.
+func (s *Store) CountPlays(ctx context.Context, userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM plays WHERE user_id = ?`, userID).Scan(&n)
+	return n, err
+}
+
+// --- albums ----------------------------------------------------------------
+
+// Album is cached album metadata.
+type Album struct {
+	ID          string
+	Name        string
+	Artists     string
+	TotalTracks int
+	ReleaseDate string
+	ImageURL    string
+	SpotifyURL  string
+	FetchedAt   time.Time
+}
+
+// UpsertAlbum stores album metadata.
+func (s *Store) UpsertAlbum(ctx context.Context, a Album) error {
+	_, err := s.db.ExecContext(ctx, `
+INSERT INTO albums (id, name, artists, total_tracks, release_date, image_url, spotify_url, fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, artists = excluded.artists, total_tracks = excluded.total_tracks,
+  release_date = excluded.release_date, image_url = excluded.image_url, spotify_url = excluded.spotify_url, fetched_at = excluded.fetched_at`,
+		a.ID, a.Name, a.Artists, a.TotalTracks, a.ReleaseDate, a.ImageURL, a.SpotifyURL, time.Now().UnixMilli())
+	return err
+}
+
+// MissingAlbums returns album ids referenced by plays but absent from albums.
+func (s *Store) MissingAlbums(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.album_id FROM plays p LEFT JOIN albums a ON a.id = p.album_id WHERE a.id IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// PlayedAlbum is an album with the user's play statistics.
+type PlayedAlbum struct {
+	Album
+	PlayCount    int
+	LastPlayedAt time.Time
+}
+
+// ListPlayedAlbums returns every album the user has played, newest first.
+// If unassignedOnly is set, albums already matched to a show are omitted.
+func (s *Store) ListPlayedAlbums(ctx context.Context, userID int64, unassignedOnly bool) ([]PlayedAlbum, error) {
+	q := `
+SELECT a.id, a.name, a.artists, a.total_tracks, a.release_date, a.image_url, a.spotify_url, a.fetched_at,
+       COUNT(p.id), MAX(p.played_at)
+FROM plays p JOIN albums a ON a.id = p.album_id
+WHERE p.user_id = ?`
+	if unassignedOnly {
+		q += ` AND a.id NOT IN (SELECT album_id FROM episodes WHERE user_id = ?)`
+	}
+	q += ` GROUP BY a.id ORDER BY MAX(p.played_at) DESC`
+	args := []any{userID}
+	if unassignedOnly {
+		args = append(args, userID)
+	}
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PlayedAlbum
+	for rows.Next() {
+		var a PlayedAlbum
+		var fetched, last int64
+		if err := rows.Scan(&a.ID, &a.Name, &a.Artists, &a.TotalTracks, &a.ReleaseDate, &a.ImageURL, &a.SpotifyURL, &fetched, &a.PlayCount, &last); err != nil {
+			return nil, err
+		}
+		a.FetchedAt = time.UnixMilli(fetched)
+		a.LastPlayedAt = time.UnixMilli(last)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// --- shows -----------------------------------------------------------------
+
+// Show is a user-defined rule for recognising a radio show's episodes.
+type Show struct {
+	ID           int64
+	UserID       int64
+	Name         string
+	TitlePattern string // regexp with named group (?P<episode>\d+), optional (?P<part>...)
+	ArtistFilter string // substring that must appear in the album artists; empty = any
+	SortOrder    int
+}
+
+// CreateShow inserts a show.
+func (s *Store) CreateShow(ctx context.Context, sh Show) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO shows (user_id, name, title_pattern, artist_filter, sort_order) VALUES (?, ?, ?, ?, ?)`,
+		sh.UserID, sh.Name, sh.TitlePattern, sh.ArtistFilter, sh.SortOrder)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// UpdateShow updates name, pattern and filter of a show owned by the user.
+func (s *Store) UpdateShow(ctx context.Context, sh Show) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE shows SET name = ?, title_pattern = ?, artist_filter = ?, sort_order = ? WHERE id = ? AND user_id = ?`,
+		sh.Name, sh.TitlePattern, sh.ArtistFilter, sh.SortOrder, sh.ID, sh.UserID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteShow removes a show owned by the user.
+func (s *Store) DeleteShow(ctx context.Context, userID, showID int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM shows WHERE id = ? AND user_id = ?`, showID, userID)
+	return err
+}
+
+// GetShow returns one show owned by the user.
+func (s *Store) GetShow(ctx context.Context, userID, showID int64) (Show, error) {
+	var sh Show
+	err := s.db.QueryRowContext(ctx, `SELECT id, user_id, name, title_pattern, artist_filter, sort_order FROM shows WHERE id = ? AND user_id = ?`, showID, userID).
+		Scan(&sh.ID, &sh.UserID, &sh.Name, &sh.TitlePattern, &sh.ArtistFilter, &sh.SortOrder)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Show{}, ErrNotFound
+	}
+	return sh, err
+}
+
+// ListShows returns the user's shows in display order.
+func (s *Store) ListShows(ctx context.Context, userID int64) ([]Show, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, name, title_pattern, artist_filter, sort_order FROM shows WHERE user_id = ? ORDER BY sort_order, name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Show
+	for rows.Next() {
+		var sh Show
+		if err := rows.Scan(&sh.ID, &sh.UserID, &sh.Name, &sh.TitlePattern, &sh.ArtistFilter, &sh.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, sh)
+	}
+	return out, rows.Err()
+}
+
+// --- episodes --------------------------------------------------------------
+
+// Episode links an album to a show.
+type Episode struct {
+	ShowID        int64
+	AlbumID       string
+	UserID        int64
+	EpisodeNumber int
+	Part          string
+	ManualDone    bool
+}
+
+// ReplaceEpisodes replaces all episode rows of the user with the given ones,
+// preserving the manual_done flag of rows that persist.
+func (s *Store) ReplaceEpisodes(ctx context.Context, userID int64, eps []Episode) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	done := map[[2]any]bool{}
+	rows, err := tx.QueryContext(ctx, `SELECT show_id, album_id FROM episodes WHERE user_id = ? AND manual_done = 1`, userID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var sid int64
+		var aid string
+		if err := rows.Scan(&sid, &aid); err != nil {
+			rows.Close()
+			return err
+		}
+		done[[2]any{sid, aid}] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM episodes WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	for _, e := range eps {
+		md := e.ManualDone || done[[2]any{e.ShowID, e.AlbumID}]
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO episodes (show_id, album_id, user_id, episode_number, part, manual_done) VALUES (?, ?, ?, ?, ?, ?)`,
+			e.ShowID, e.AlbumID, userID, e.EpisodeNumber, e.Part, md); err != nil {
+			return fmt.Errorf("inserting episode %s: %w", e.AlbumID, err)
+		}
+	}
+	return tx.Commit()
+}
+
+// SetManualDone toggles the manual done flag of an episode.
+func (s *Store) SetManualDone(ctx context.Context, userID, showID int64, albumID string, done bool) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE episodes SET manual_done = ? WHERE user_id = ? AND show_id = ? AND album_id = ?`, done, userID, showID, albumID)
+	return err
+}
+
+// EpisodeProgress is the derived listening state of one episode.
+type EpisodeProgress struct {
+	ShowID        int64
+	AlbumID       string
+	EpisodeNumber int
+	Part          string
+	AlbumName     string
+	AlbumArtists  string
+	ImageURL      string
+	TotalTracks   int
+	ReleaseDate   string
+
+	LastTrackID   string
+	LastTrackName string
+	LastArtists   string
+	LastDisc      int
+	LastTrack     int
+	LastPlayedAt  time.Time
+	FurthestDisc  int
+	FurthestTrack int
+	PlayCount     int
+	ManualDone    bool
+}
+
+// Done reports whether the episode counts as finished: marked manually, or
+// the last track of a single-disc album has been played.
+func (e EpisodeProgress) Done() bool {
+	if e.ManualDone {
+		return true
+	}
+	return e.FurthestDisc == 1 && e.TotalTracks > 0 && e.FurthestTrack >= e.TotalTracks
+}
+
+// ListEpisodeProgress returns the progress of every episode of a show,
+// newest episode first.
+func (s *Store) ListEpisodeProgress(ctx context.Context, userID, showID int64) ([]EpisodeProgress, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT e.show_id, e.album_id, e.episode_number, e.part, e.manual_done,
+       a.name, a.artists, a.image_url, a.total_tracks, a.release_date,
+       lp.track_id, lp.track_name, lp.artists, lp.disc_number, lp.track_number, lp.played_at,
+       f.disc_number, f.track_number, f.n
+FROM episodes e
+JOIN albums a ON a.id = e.album_id
+JOIN plays lp ON lp.id = (SELECT id FROM plays WHERE user_id = e.user_id AND album_id = e.album_id ORDER BY played_at DESC, id DESC LIMIT 1)
+JOIN (SELECT album_id, disc_number, track_number, n FROM (
+        SELECT album_id, disc_number, track_number, COUNT(*) OVER (PARTITION BY album_id) AS n,
+               ROW_NUMBER() OVER (PARTITION BY album_id ORDER BY disc_number DESC, track_number DESC) AS rn
+        FROM plays WHERE user_id = ?) WHERE rn = 1) f ON f.album_id = e.album_id
+WHERE e.user_id = ? AND e.show_id = ?
+ORDER BY e.episode_number DESC, e.part`, userID, userID, showID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EpisodeProgress
+	for rows.Next() {
+		var p EpisodeProgress
+		var played int64
+		if err := rows.Scan(&p.ShowID, &p.AlbumID, &p.EpisodeNumber, &p.Part, &p.ManualDone,
+			&p.AlbumName, &p.AlbumArtists, &p.ImageURL, &p.TotalTracks, &p.ReleaseDate,
+			&p.LastTrackID, &p.LastTrackName, &p.LastArtists, &p.LastDisc, &p.LastTrack, &played,
+			&p.FurthestDisc, &p.FurthestTrack, &p.PlayCount); err != nil {
+			return nil, err
+		}
+		p.LastPlayedAt = time.UnixMilli(played)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// --- gaps ------------------------------------------------------------------
+
+// Gap is a period in which history may have been lost.
+type Gap struct {
+	ID        int64
+	From, To  time.Time
+	NoticedAt time.Time
+}
+
+// InsertGap records a suspected gap.
+func (s *Store) InsertGap(ctx context.Context, userID int64, from, to time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO gaps (user_id, from_ts, to_ts, noticed_at) VALUES (?, ?, ?, ?)`,
+		userID, from.UnixMilli(), to.UnixMilli(), time.Now().UnixMilli())
+	return err
+}
+
+// ListGaps returns the user's most recent gaps.
+func (s *Store) ListGaps(ctx context.Context, userID int64, limit int) ([]Gap, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, from_ts, to_ts, noticed_at FROM gaps WHERE user_id = ? ORDER BY noticed_at DESC LIMIT ?`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Gap
+	for rows.Next() {
+		var g Gap
+		var f, t, n int64
+		if err := rows.Scan(&g.ID, &f, &t, &n); err != nil {
+			return nil, err
+		}
+		g.From, g.To, g.NoticedAt = time.UnixMilli(f), time.UnixMilli(t), time.UnixMilli(n)
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}

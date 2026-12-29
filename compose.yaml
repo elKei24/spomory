@@ -1,0 +1,18 @@
+services:
+  spomory:
+    build: .
+    # image: ghcr.io/elkei24/spomory:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      BASE_URL: ${BASE_URL}            # e.g. https://spomory.example.net
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}  # openssl rand -hex 32
+      POLL_INTERVAL: ${POLL_INTERVAL:-15m}
+    volumes:
+      - spomory-data:/data
+
+volumes:
+  spomory-data:

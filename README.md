@@ -5,8 +5,92 @@ you listen to on Spotify (ASOT, FSOE, ABGT, …) and lets you continue exactly
 there.
 
 Spotify only exposes your last 50 played tracks and has no "resume" position
-for albums. spomory connects to your Spotify account, keeps its own listening
-history for the shows you follow, and shows per show: which episode, which
-track, when, plus a link that continues playback right there.
+for albums. spomory connects to your Spotify account, polls that history every
+15 minutes into its own database, matches the albums against the shows you
+define, and shows per show: which episode, which track, when, with a
+**Continue in Spotify** link and a **Play now** button.
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the design. Nothing is implemented yet.
+See [docs/DESIGN.md](docs/DESIGN.md) for the design.
+
+## Requirements
+
+- A Spotify **Premium** account (Spotify requires it for Development Mode apps
+  and for remote playback).
+- Somewhere to run one small container around the clock: NAS, Raspberry Pi,
+  VPS. It needs to be reachable from your phone under an **HTTPS** URL, or you
+  use it only locally under `http://127.0.0.1:8080`. Spotify accepts no other
+  plain-HTTP redirect URIs.
+
+## Setup
+
+1. **Create the Spotify app** at <https://developer.spotify.com/dashboard>:
+   - Redirect URI: `<BASE_URL>/auth/callback`, e.g.
+     `https://spomory.example.net/auth/callback` or
+     `http://127.0.0.1:8080/auth/callback`.
+   - API: *Web API*.
+   - Under *User Management* add the Spotify account(s) that will use spomory
+     (Development Mode allows up to five).
+   - Note the *Client ID*. The client secret is optional (spomory uses PKCE).
+2. **Configure**: copy `.env.example` to `.env`, fill in `SPOTIFY_CLIENT_ID`,
+   `BASE_URL` and `ENCRYPTION_KEY` (`openssl rand -hex 32`). The key encrypts
+   your Spotify tokens at rest; losing it means reconnecting Spotify.
+3. **Run**:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+   or without Docker:
+
+   ```sh
+   go build -o spomory ./cmd/spomory
+   set -a; . ./.env; set +a
+   ./spomory
+   ```
+
+4. Open `BASE_URL`, click **Connect Spotify**, approve. spomory imports your
+   current history and sends you to **Unassigned**, where every album you
+   played is listed. Click **Create show from this** on an episode of each of
+   your shows; the suggested title pattern is derived from the album name and
+   can be adjusted. From then on every past and future episode is tracked.
+
+Add it to your phone's home screen: the page is an installable web app.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SPOTIFY_CLIENT_ID` | required | From the Spotify dashboard. |
+| `SPOTIFY_CLIENT_SECRET` | empty | Optional; PKCE works without it. |
+| `BASE_URL` | required | Public URL of this instance, no trailing slash. |
+| `ENCRYPTION_KEY` | required | 64 hex chars; encrypts tokens, signs cookies. |
+| `LISTEN_ADDR` | `:8080` | Bind address. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Holds `spomory.db`. |
+| `POLL_INTERVAL` | `15m` | How often Spotify's history is fetched. 50 tracks is roughly three hours of listening, so anything up to `1h` is safe. |
+
+## How it works
+
+- Every poll calls Spotify's recently-played endpoint with a cursor and stores
+  the new plays. If a poll returns a full window of 50, plays may have been
+  missed; this is recorded and shown as a possible gap.
+- A **show** is a regular expression on the album title with a group
+  `(?P<episode>\d+)`, optionally restricted to an artist. Rules can be edited
+  at any time; episodes are re-derived from the stored history.
+- Per episode, the **last played track** is the resume point and the furthest
+  track decides whether the episode is finished (or you mark it done).
+- **Continue in Spotify** opens the album in the Spotify app with that track
+  highlighted. **Play now** starts the album at that track on your active
+  Spotify device through the Web API, or lets you pick a device.
+
+## Development
+
+```sh
+go test ./...
+
+# Run against a fake Spotify with demo data instead of a real account:
+go run ./cmd/fakespotify &
+SPOTIFY_CLIENT_ID=dev BASE_URL=http://127.0.0.1:8080 LISTEN_ADDR=127.0.0.1:8080 \
+ENCRYPTION_KEY=$(openssl rand -hex 32) DATA_DIR=/tmp/spomory-dev \
+SPOTIFY_ACCOUNTS_URL=http://127.0.0.1:9090 SPOTIFY_API_URL=http://127.0.0.1:9090/v1 \
+go run ./cmd/spomory
+```

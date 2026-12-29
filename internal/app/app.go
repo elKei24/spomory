@@ -1,0 +1,189 @@
+// Package app ties store, Spotify client and secrets together and offers
+// the operations that both the collector and the web layer need.
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/elKei24/spomory/internal/secrets"
+	"github.com/elKei24/spomory/internal/shows"
+	"github.com/elKei24/spomory/internal/spotify"
+	"github.com/elKei24/spomory/internal/store"
+)
+
+// App is the shared application core.
+type App struct {
+	Store   *store.Store
+	Spotify *spotify.Client
+	Secrets *secrets.Box
+	Log     *slog.Logger
+
+	mu    sync.Mutex
+	locks map[int64]*sync.Mutex
+}
+
+// New creates an App.
+func New(st *store.Store, sp *spotify.Client, box *secrets.Box, log *slog.Logger) *App {
+	return &App{Store: st, Spotify: sp, Secrets: box, Log: log, locks: map[int64]*sync.Mutex{}}
+}
+
+func (a *App) userLock(id int64) *sync.Mutex {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	l, ok := a.locks[id]
+	if !ok {
+		l = &sync.Mutex{}
+		a.locks[id] = l
+	}
+	return l
+}
+
+// ConnectUser stores a freshly authorised account and returns it.
+func (a *App) ConnectUser(ctx context.Context, profile spotify.User, tok spotify.Token) (store.User, error) {
+	refEnc, err := a.Secrets.Encrypt(tok.RefreshToken)
+	if err != nil {
+		return store.User{}, err
+	}
+	accEnc, err := a.Secrets.Encrypt(tok.AccessToken)
+	if err != nil {
+		return store.User{}, err
+	}
+	name := profile.DisplayName
+	if name == "" {
+		name = profile.ID
+	}
+	return a.Store.UpsertUser(ctx, profile.ID, name, refEnc, accEnc, tok.Expiry)
+}
+
+// AccessToken returns a valid access token for the user, refreshing and
+// persisting it when it is about to expire.
+func (a *App) AccessToken(ctx context.Context, userID int64) (string, error) {
+	l := a.userLock(userID)
+	l.Lock()
+	defer l.Unlock()
+
+	u, err := a.Store.GetUser(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if time.Until(u.AccessExpiresAt) > time.Minute {
+		return a.Secrets.Decrypt(u.AccessTokenEnc)
+	}
+	refresh, err := a.Secrets.Decrypt(u.RefreshTokenEnc)
+	if err != nil {
+		return "", fmt.Errorf("decrypting refresh token: %w", err)
+	}
+	tok, err := a.Spotify.Refresh(ctx, refresh)
+	if err != nil {
+		return "", fmt.Errorf("refreshing token: %w", err)
+	}
+	refEnc, err := a.Secrets.Encrypt(tok.RefreshToken)
+	if err != nil {
+		return "", err
+	}
+	accEnc, err := a.Secrets.Encrypt(tok.AccessToken)
+	if err != nil {
+		return "", err
+	}
+	if err := a.Store.UpdateTokens(ctx, userID, refEnc, accEnc, tok.Expiry); err != nil {
+		return "", err
+	}
+	return tok.AccessToken, nil
+}
+
+// Rules compiles the user's shows. Invalid rules are skipped and logged.
+func (a *App) Rules(ctx context.Context, userID int64) ([]shows.Rule, error) {
+	shs, err := a.Store.ListShows(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var rules []shows.Rule
+	for _, sh := range shs {
+		r, err := shows.Compile(sh)
+		if err != nil {
+			a.Log.Warn("skipping invalid show rule", "show", sh.Name, "err", err)
+			continue
+		}
+		rules = append(rules, r)
+	}
+	return rules, nil
+}
+
+// RebuildEpisodes re-matches every album the user played against their rules.
+func (a *App) RebuildEpisodes(ctx context.Context, userID int64) error {
+	rules, err := a.Rules(ctx, userID)
+	if err != nil {
+		return err
+	}
+	played, err := a.Store.ListPlayedAlbums(ctx, userID, false)
+	if err != nil {
+		return err
+	}
+	albums := make([]store.Album, len(played))
+	for i, p := range played {
+		albums[i] = p.Album
+	}
+	return a.Store.ReplaceEpisodes(ctx, userID, shows.Assign(userID, rules, albums))
+}
+
+// ShowSummary is one show's state for the overview.
+type ShowSummary struct {
+	Show       store.Show
+	Current    *store.EpisodeProgress // episode to continue, nil if nothing known
+	Done       int
+	InProgress int
+	Episodes   []store.EpisodeProgress
+}
+
+// Overview returns all shows of a user with their current episode.
+func (a *App) Overview(ctx context.Context, userID int64) ([]ShowSummary, error) {
+	shs, err := a.Store.ListShows(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ShowSummary, 0, len(shs))
+	for _, sh := range shs {
+		s, err := a.ShowDetail(ctx, userID, sh)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// ShowDetail computes a show's summary including all its episodes.
+func (a *App) ShowDetail(ctx context.Context, userID int64, sh store.Show) (ShowSummary, error) {
+	eps, err := a.Store.ListEpisodeProgress(ctx, userID, sh.ID)
+	if err != nil {
+		return ShowSummary{}, err
+	}
+	s := ShowSummary{Show: sh, Episodes: eps}
+	// Current = the most recently heard episode that is not done; if all are
+	// done, the most recently heard one.
+	byRecency := make([]*store.EpisodeProgress, len(eps))
+	for i := range eps {
+		byRecency[i] = &eps[i]
+		if eps[i].Done() {
+			s.Done++
+		} else {
+			s.InProgress++
+		}
+	}
+	sort.SliceStable(byRecency, func(i, j int) bool { return byRecency[i].LastPlayedAt.After(byRecency[j].LastPlayedAt) })
+	for _, e := range byRecency {
+		if !e.Done() {
+			s.Current = e
+			break
+		}
+	}
+	if s.Current == nil && len(byRecency) > 0 {
+		s.Current = byRecency[0]
+	}
+	return s, nil
+}

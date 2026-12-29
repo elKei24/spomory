@@ -1,0 +1,85 @@
+// Package config loads spomory's configuration from the environment.
+package config
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+// Config holds everything spomory needs at runtime.
+type Config struct {
+	// SpotifyClientID is the Development Mode client ID from the Spotify dashboard.
+	SpotifyClientID string
+	// SpotifyClientSecret is optional: with PKCE the public client flow works
+	// without it. If set, token requests authenticate with HTTP Basic auth.
+	SpotifyClientSecret string
+	// BaseURL is the externally visible URL of this instance, without trailing
+	// slash, e.g. https://spomory.example.net or http://127.0.0.1:8080. The
+	// Spotify redirect URI is BaseURL + "/auth/callback".
+	BaseURL string
+	// ListenAddr is the address the HTTP server binds to.
+	ListenAddr string
+	// DataDir holds the SQLite database.
+	DataDir string
+	// EncryptionKey (32 bytes) encrypts Spotify tokens at rest and signs cookies.
+	EncryptionKey []byte
+	// PollInterval is how often the recently-played history is fetched per user.
+	PollInterval time.Duration
+	// SpotifyAccountsURL and SpotifyAPIURL override Spotify's endpoints, for
+	// development against a fake server (see cmd/fakespotify). Empty = real.
+	SpotifyAccountsURL string
+	SpotifyAPIURL      string
+}
+
+// Load reads the configuration from environment variables.
+func Load() (Config, error) {
+	c := Config{
+		SpotifyClientID:     os.Getenv("SPOTIFY_CLIENT_ID"),
+		SpotifyClientSecret: os.Getenv("SPOTIFY_CLIENT_SECRET"),
+		BaseURL:             strings.TrimRight(os.Getenv("BASE_URL"), "/"),
+		ListenAddr:          envOr("LISTEN_ADDR", ":8080"),
+		DataDir:             envOr("DATA_DIR", "./data"),
+		PollInterval:        15 * time.Minute,
+		SpotifyAccountsURL:  os.Getenv("SPOTIFY_ACCOUNTS_URL"),
+		SpotifyAPIURL:       os.Getenv("SPOTIFY_API_URL"),
+	}
+	var errs []error
+	if c.SpotifyClientID == "" {
+		errs = append(errs, errors.New("SPOTIFY_CLIENT_ID is required"))
+	}
+	if c.BaseURL == "" {
+		errs = append(errs, errors.New("BASE_URL is required (e.g. http://127.0.0.1:8080)"))
+	} else if !strings.HasPrefix(c.BaseURL, "http://") && !strings.HasPrefix(c.BaseURL, "https://") {
+		errs = append(errs, errors.New("BASE_URL must start with http:// or https://"))
+	}
+	keyHex := os.Getenv("ENCRYPTION_KEY")
+	if keyHex == "" {
+		errs = append(errs, errors.New("ENCRYPTION_KEY is required: 64 hex characters, e.g. from `openssl rand -hex 32`"))
+	} else {
+		key, err := hex.DecodeString(strings.TrimSpace(keyHex))
+		if err != nil || len(key) != 32 {
+			errs = append(errs, errors.New("ENCRYPTION_KEY must be exactly 64 hex characters (32 bytes)"))
+		}
+		c.EncryptionKey = key
+	}
+	if v := os.Getenv("POLL_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			errs = append(errs, fmt.Errorf("POLL_INTERVAL must be a duration of at least 1m, got %q", v))
+		} else {
+			c.PollInterval = d
+		}
+	}
+	return c, errors.Join(errs...)
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}

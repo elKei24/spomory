@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1db954">
+<title>{{.Title}}{{if ne .Title "spomory"}} · spomory{{end}}</title>
+<link rel="stylesheet" href="/static/pico.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+</head>
+<body>
+<header class="container">
+  <nav>
+    <ul><li><a href="/" class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"> <strong>spomory</strong></a></li></ul>
+    {{if .User}}
+    <ul>
+      <li><a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}>Shows</a></li>
+      <li><a href="/unassigned" {{if eq .Path "/unassigned"}}aria-current="page"{{end}}>Unassigned</a></li>
+      <li><a href="/settings" {{if eq .Path "/settings"}}aria-current="page"{{end}}>Settings</a></li>
+    </ul>
+    {{end}}
+  </nav>
+</header>
+<main class="container">
+  {{if .Flash}}<p class="flash" role="status">{{.Flash}}</p>{{end}}
+  {{template "content" .}}
+</main>
+<dialog id="devices">
+  <article>
+    <header><strong>No active Spotify device</strong></header>
+    <p>Open Spotify somewhere, or pick a device to start on:</p>
+    <div id="device-list"></div>
+    <footer><button class="secondary" onclick="document.getElementById('devices').close()">Cancel</button></footer>
+  </article>
+</dialog>
+<script src="/static/app.js" defer></script>
+</body>
+</html>

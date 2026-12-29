@@ -1,0 +1,665 @@
+// Package web serves spomory's HTML pages and small JSON API.
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/elKei24/spomory/internal/app"
+	"github.com/elKei24/spomory/internal/collector"
+	"github.com/elKei24/spomory/internal/shows"
+	"github.com/elKei24/spomory/internal/spotify"
+	"github.com/elKei24/spomory/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static/*
+var staticFS embed.FS
+
+const (
+	sessionCookie = "spomory_session"
+	oauthCookie   = "spomory_oauth"
+	sessionTTL    = 90 * 24 * time.Hour
+)
+
+// Server holds the HTTP handlers.
+type Server struct {
+	App       *app.App
+	Collector *collector.Collector
+	BaseURL   string
+	Log       *slog.Logger
+	tmpl      map[string]*template.Template
+	mux       *http.ServeMux
+	secure    bool
+}
+
+// New builds the server and parses the templates.
+func New(a *app.App, c *collector.Collector, baseURL string, log *slog.Logger) (*Server, error) {
+	s := &Server{App: a, Collector: c, BaseURL: strings.TrimRight(baseURL, "/"), Log: log, tmpl: map[string]*template.Template{}}
+	s.secure = strings.HasPrefix(s.BaseURL, "https://")
+	pages, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pages {
+		name := strings.TrimPrefix(p, "templates/")
+		if name == "layout.html" {
+			continue
+		}
+		t, err := template.New("layout.html").Funcs(s.funcs()).ParseFS(templateFS, "templates/layout.html", p)
+		if err != nil {
+			return nil, fmt.Errorf("parsing %s: %w", p, err)
+		}
+		s.tmpl[name] = t
+	}
+	s.routes()
+	return s, nil
+}
+
+// Handler returns the root handler.
+func (s *Server) Handler() http.Handler { return s.mux }
+
+func (s *Server) routes() {
+	m := http.NewServeMux()
+	static, _ := fs.Sub(staticFS, "static")
+	m.Handle("GET /static/", http.StripPrefix("/static/", cacheControl(http.FileServerFS(static))))
+	m.HandleFunc("GET /manifest.webmanifest", s.manifest)
+	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+
+	m.HandleFunc("GET /{$}", s.index)
+	m.HandleFunc("GET /auth/login", s.authLogin)
+	m.HandleFunc("GET /auth/callback", s.authCallback)
+	m.HandleFunc("POST /auth/logout", s.csrf(s.authLogout))
+	m.HandleFunc("POST /auth/disconnect", s.csrf(s.withUser(s.authDisconnect)))
+
+	m.HandleFunc("GET /shows/{id}", s.withUser(s.showPage))
+	m.HandleFunc("POST /shows", s.csrf(s.withUser(s.showCreate)))
+	m.HandleFunc("POST /shows/{id}", s.csrf(s.withUser(s.showUpdate)))
+	m.HandleFunc("POST /shows/{id}/delete", s.csrf(s.withUser(s.showDelete)))
+	m.HandleFunc("POST /shows/{id}/episodes/{album}/done", s.csrf(s.withUser(s.episodeDone)))
+	m.HandleFunc("GET /unassigned", s.withUser(s.unassigned))
+	m.HandleFunc("GET /settings", s.withUser(s.settings))
+	m.HandleFunc("POST /poll", s.csrf(s.withUser(s.pollNow)))
+	m.HandleFunc("POST /play/{album}", s.csrf(s.withUser(s.play)))
+	m.HandleFunc("GET /api/overview", s.withUser(s.apiOverview))
+	s.mux = m
+}
+
+func cacheControl(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		h.ServeHTTP(w, r)
+	})
+}
+
+// --- template plumbing -----------------------------------------------------
+
+type pageData struct {
+	Title   string
+	User    *store.User
+	Flash   string
+	Path    string
+	Data    any
+	Version string
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, user *store.User, data any) {
+	t, ok := s.tmpl[name]
+	if !ok {
+		http.Error(w, "template missing: "+name, 500)
+		return
+	}
+	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Flash: r.URL.Query().Get("flash")}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := t.ExecuteTemplate(w, "layout.html", pd); err != nil {
+		s.Log.Error("render", "template", name, "err", err)
+	}
+}
+
+func (s *Server) funcs() template.FuncMap {
+	return template.FuncMap{
+		"timeago":   timeAgo,
+		"resumeURL": spotify.AlbumURL,
+		"position":  position,
+		"percent": func(p store.EpisodeProgress) int {
+			if p.TotalTracks == 0 || p.LastDisc != 1 {
+				return 0
+			}
+			return p.LastTrack * 100 / p.TotalTracks
+		},
+		"epLabel": func(p store.EpisodeProgress) string {
+			if p.Part != "" {
+				return fmt.Sprintf("%d (%s)", p.EpisodeNumber, p.Part)
+			}
+			return strconv.Itoa(p.EpisodeNumber)
+		},
+		"suggestPattern": shows.SuggestPattern,
+		"firstArtist": func(s string) string {
+			if i := strings.Index(s, ","); i > 0 {
+				return s[:i]
+			}
+			return s
+		},
+		"date": func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") },
+		"now":  time.Now,
+	}
+}
+
+func position(p store.EpisodeProgress) string {
+	if p.LastDisc > 1 {
+		return fmt.Sprintf("disc %d, track %d", p.LastDisc, p.LastTrack)
+	}
+	if p.TotalTracks > 0 {
+		return fmt.Sprintf("track %d of %d", p.LastTrack, p.TotalTracks)
+	}
+	return fmt.Sprintf("track %d", p.LastTrack)
+}
+
+func timeAgo(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return plural(int(d.Minutes()), "minute") + " ago"
+	case d < 48*time.Hour:
+		return plural(int(d.Hours()), "hour") + " ago"
+	case d < 60*24*time.Hour:
+		return plural(int(d.Hours()/24), "day") + " ago"
+	default:
+		return t.Local().Format("2 Jan 2006")
+	}
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
+}
+
+// --- auth / session --------------------------------------------------------
+
+type userKey struct{}
+
+func (s *Server) currentUser(r *http.Request) *store.User {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return nil
+	}
+	v, err := s.App.Secrets.Verify(c.Value, time.Now())
+	if err != nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return nil
+	}
+	u, err := s.App.Store.GetUser(r.Context(), id)
+	if err != nil {
+		return nil
+	}
+	return &u
+}
+
+func (s *Server) withUser(h func(http.ResponseWriter, *http.Request, *store.User)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := s.currentUser(r)
+		if u == nil {
+			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
+				http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
+				return
+			}
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+// csrf rejects cross-site POSTs using the Fetch metadata and Origin headers.
+func (s *Server) csrf(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "cross-site request rejected", http.StatusForbidden)
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" && !strings.EqualFold(o, s.BaseURL) {
+			if ou, err := url.Parse(o); err != nil || !strings.EqualFold(ou.Host, r.Host) {
+				http.Error(w, "cross-site request rejected", http.StatusForbidden)
+				return
+			}
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, name, value string, ttl time.Duration) {
+	http.SetCookie(w, &http.Cookie{
+		Name: name, Value: value, Path: "/", HttpOnly: true, Secure: s.secure,
+		SameSite: http.SameSiteLaxMode, MaxAge: int(ttl.Seconds()),
+	})
+}
+
+func (s *Server) clearCookie(w http.ResponseWriter, name string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
+
+func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
+	verifier, challenge, err := spotify.PKCE()
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	buf := make([]byte, 16)
+	rand.Read(buf)
+	state := base64.RawURLEncoding.EncodeToString(buf)
+	s.setCookie(w, oauthCookie, s.App.Secrets.Sign(state+"|"+verifier, time.Now().Add(10*time.Minute)), 10*time.Minute)
+	http.Redirect(w, r, s.App.Spotify.AuthURL(state, challenge), http.StatusFound)
+}
+
+func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
+	if e := r.URL.Query().Get("error"); e != "" {
+		s.render(w, r, "error.html", "Sign-in failed", nil, "Spotify reported: "+e)
+		return
+	}
+	c, err := r.Cookie(oauthCookie)
+	if err != nil {
+		s.render(w, r, "error.html", "Sign-in failed", nil, "Sign-in session expired, please try again.")
+		return
+	}
+	s.clearCookie(w, oauthCookie)
+	v, err := s.App.Secrets.Verify(c.Value, time.Now())
+	if err != nil {
+		s.render(w, r, "error.html", "Sign-in failed", nil, "Sign-in session invalid, please try again.")
+		return
+	}
+	state, verifier, _ := strings.Cut(v, "|")
+	if r.URL.Query().Get("state") != state {
+		s.render(w, r, "error.html", "Sign-in failed", nil, "State mismatch, please try again.")
+		return
+	}
+	ctx := r.Context()
+	tok, err := s.App.Spotify.Exchange(ctx, r.URL.Query().Get("code"), verifier)
+	if err != nil {
+		s.fail(w, fmt.Errorf("exchanging code: %w", err))
+		return
+	}
+	profile, err := s.App.Spotify.Me(ctx, tok.AccessToken)
+	if err != nil {
+		s.fail(w, fmt.Errorf("loading profile: %w", err))
+		return
+	}
+	u, err := s.App.ConnectUser(ctx, profile, tok)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.setCookie(w, sessionCookie, s.App.Secrets.Sign(strconv.FormatInt(u.ID, 10), time.Now().Add(sessionTTL)), sessionTTL)
+
+	// Import the current history right away so the first page has content.
+	pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := s.Collector.PollUser(pctx, u.ID); err != nil {
+		s.Log.Warn("initial poll failed", "err", err)
+	}
+	shs, _ := s.App.Store.ListShows(ctx, u.ID)
+	if len(shs) == 0 {
+		http.Redirect(w, r, "/unassigned?flash="+url.QueryEscape("Connected. Pick the albums that are your shows."), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
+	s.clearCookie(w, sessionCookie)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) authDisconnect(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if r.FormValue("confirm") != "yes" {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
+		return
+	}
+	if err := s.App.Store.DeleteUser(r.Context(), u.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.clearCookie(w, sessionCookie)
+	http.Redirect(w, r, "/?flash="+url.QueryEscape("Disconnected and all data deleted."), http.StatusSeeOther)
+}
+
+// --- pages -----------------------------------------------------------------
+
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	u := s.currentUser(r)
+	if u == nil {
+		s.render(w, r, "landing.html", "spomory", nil, nil)
+		return
+	}
+	ov, err := s.App.Overview(r.Context(), u.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	gaps, _ := s.App.Store.ListGaps(r.Context(), u.ID, 1)
+	var recentGap *store.Gap
+	if len(gaps) > 0 && time.Since(gaps[0].NoticedAt) < 24*time.Hour {
+		recentGap = &gaps[0]
+	}
+	s.render(w, r, "index.html", "spomory", u, map[string]any{
+		"Shows":  ov,
+		"Status": s.Collector.Status(u.ID),
+		"Gap":    recentGap,
+	})
+}
+
+func (s *Server) showPage(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	sh, err := s.App.Store.GetShow(r.Context(), u.ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		s.fail(w, err)
+		return
+	}
+	d, err := s.App.ShowDetail(r.Context(), u.ID, sh)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.render(w, r, "show.html", sh.Name, u, d)
+}
+
+func (s *Server) showCreate(w http.ResponseWriter, r *http.Request, u *store.User) {
+	sh := store.Show{
+		UserID:       u.ID,
+		Name:         strings.TrimSpace(r.FormValue("name")),
+		TitlePattern: strings.TrimSpace(r.FormValue("title_pattern")),
+		ArtistFilter: strings.TrimSpace(r.FormValue("artist_filter")),
+	}
+	if sh.Name == "" {
+		s.redirectFlash(w, r, backTo(r, "/unassigned"), "A show needs a name.")
+		return
+	}
+	if _, err := shows.Compile(sh); err != nil {
+		s.redirectFlash(w, r, backTo(r, "/unassigned"), err.Error())
+		return
+	}
+	id, err := s.App.Store.CreateShow(r.Context(), sh)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.App.RebuildEpisodes(r.Context(), u.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/shows/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
+}
+
+func (s *Server) showUpdate(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	sh, err := s.App.Store.GetShow(r.Context(), u.ID, id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sh.Name = strings.TrimSpace(r.FormValue("name"))
+	sh.TitlePattern = strings.TrimSpace(r.FormValue("title_pattern"))
+	sh.ArtistFilter = strings.TrimSpace(r.FormValue("artist_filter"))
+	sh.SortOrder, _ = strconv.Atoi(r.FormValue("sort_order"))
+	if sh.Name == "" {
+		s.redirectFlash(w, r, "/settings", "A show needs a name.")
+		return
+	}
+	if _, err := shows.Compile(sh); err != nil {
+		s.redirectFlash(w, r, "/settings", err.Error())
+		return
+	}
+	if err := s.App.Store.UpdateShow(r.Context(), sh); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if err := s.App.RebuildEpisodes(r.Context(), u.ID); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.redirectFlash(w, r, "/settings", "Saved.")
+}
+
+func (s *Server) showDelete(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err := s.App.Store.DeleteShow(r.Context(), u.ID, id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.redirectFlash(w, r, "/settings", "Show removed. Its listening history is kept.")
+}
+
+func (s *Server) episodeDone(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	done := r.FormValue("done") == "1"
+	if err := s.App.Store.SetManualDone(r.Context(), u.ID, id, r.PathValue("album"), done); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, backTo(r, "/shows/"+strconv.FormatInt(id, 10)), http.StatusSeeOther)
+}
+
+func (s *Server) unassigned(w http.ResponseWriter, r *http.Request, u *store.User) {
+	albums, err := s.App.Store.ListPlayedAlbums(r.Context(), u.ID, true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	// Albums that look like episodes first: many tracks and a number in the name.
+	var likely, other []store.PlayedAlbum
+	for _, a := range albums {
+		if a.TotalTracks >= 15 && shows.SuggestPattern(a.Name) != "" {
+			likely = append(likely, a)
+		} else {
+			other = append(other, a)
+		}
+	}
+	s.render(w, r, "unassigned.html", "Unassigned albums", u, map[string]any{"Likely": likely, "Other": other})
+}
+
+type showSetting struct {
+	Show    store.Show
+	Matches int
+	Error   string
+}
+
+func (s *Server) settings(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ctx := r.Context()
+	shs, err := s.App.Store.ListShows(ctx, u.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	albums, err := s.App.Store.ListPlayedAlbums(ctx, u.ID, false)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var rows []showSetting
+	for _, sh := range shs {
+		row := showSetting{Show: sh}
+		rule, err := shows.Compile(sh)
+		if err != nil {
+			row.Error = err.Error()
+		} else {
+			for _, a := range albums {
+				if _, _, ok := rule.Match(a.Album); ok {
+					row.Matches++
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	plays, _ := s.App.Store.CountPlays(ctx, u.ID)
+	gaps, _ := s.App.Store.ListGaps(ctx, u.ID, 10)
+	s.render(w, r, "settings.html", "Settings", u, map[string]any{
+		"Shows":    rows,
+		"Status":   s.Collector.Status(u.ID),
+		"Plays":    plays,
+		"Albums":   len(albums),
+		"Gaps":     gaps,
+		"Interval": s.Collector.Interval,
+		"Redirect": s.BaseURL + "/auth/callback",
+	})
+}
+
+func (s *Server) pollNow(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if err := s.Collector.PollUser(ctx, u.ID); err != nil {
+		s.redirectFlash(w, r, backTo(r, "/settings"), "Poll failed: "+err.Error())
+		return
+	}
+	st := s.Collector.Status(u.ID)
+	s.redirectFlash(w, r, backTo(r, "/settings"), fmt.Sprintf("Polled Spotify: %d new plays.", st.NewPlays))
+}
+
+// play starts the album at the given track on the active device. Without an
+// active device it answers 409 with the list of devices to choose from.
+func (s *Server) play(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var req struct {
+		TrackID  string `json:"track_id"`
+		DeviceID string `json:"device_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "bad request"})
+		return
+	}
+	albumID := r.PathValue("album")
+	ctx := r.Context()
+	access, err := s.App.AccessToken(ctx, u.ID)
+	if err != nil {
+		writeJSON(w, 502, map[string]string{"error": err.Error()})
+		return
+	}
+	trackURI := ""
+	if req.TrackID != "" {
+		trackURI = "spotify:track:" + req.TrackID
+	}
+	err = s.App.Spotify.Play(ctx, access, req.DeviceID, "spotify:album:"+albumID, trackURI)
+	if err == nil {
+		writeJSON(w, 200, map[string]string{"status": "playing"})
+		return
+	}
+	var ae *spotify.APIError
+	if errors.As(err, &ae) && ae.Status == 404 {
+		devs, derr := s.App.Spotify.Devices(ctx, access)
+		if derr != nil {
+			writeJSON(w, 502, map[string]string{"error": derr.Error()})
+			return
+		}
+		writeJSON(w, 409, map[string]any{"error": "no active device", "devices": devs})
+		return
+	}
+	if errors.As(err, &ae) && ae.Status == 403 {
+		writeJSON(w, 403, map[string]string{"error": "Spotify refused: " + ae.Message + " (Play now needs Spotify Premium)"})
+		return
+	}
+	writeJSON(w, 502, map[string]string{"error": err.Error()})
+}
+
+func (s *Server) apiOverview(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ov, err := s.App.Overview(r.Context(), u.ID)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	type ep struct {
+		Album        string    `json:"album_id"`
+		Episode      int       `json:"episode"`
+		Part         string    `json:"part,omitempty"`
+		Title        string    `json:"title"`
+		Track        int       `json:"track"`
+		Disc         int       `json:"disc"`
+		TotalTracks  int       `json:"total_tracks"`
+		TrackName    string    `json:"track_name"`
+		TrackArtists string    `json:"track_artists"`
+		LastHeard    time.Time `json:"last_heard"`
+		Done         bool      `json:"done"`
+		ResumeURL    string    `json:"resume_url"`
+	}
+	type show struct {
+		ID         int64  `json:"id"`
+		Name       string `json:"name"`
+		Current    *ep    `json:"current"`
+		Done       int    `json:"done"`
+		InProgress int    `json:"in_progress"`
+	}
+	out := make([]show, 0, len(ov))
+	for _, sm := range ov {
+		sh := show{ID: sm.Show.ID, Name: sm.Show.Name, Done: sm.Done, InProgress: sm.InProgress}
+		if c := sm.Current; c != nil {
+			sh.Current = &ep{Album: c.AlbumID, Episode: c.EpisodeNumber, Part: c.Part, Title: c.AlbumName, Track: c.LastTrack, Disc: c.LastDisc,
+				TotalTracks: c.TotalTracks, TrackName: c.LastTrackName, TrackArtists: c.LastArtists, LastHeard: c.LastPlayedAt, Done: c.Done(),
+				ResumeURL: spotify.AlbumURL(c.AlbumID, c.LastTrackID)}
+		}
+		out = append(out, sh)
+	}
+	writeJSON(w, 200, map[string]any{"shows": out})
+}
+
+func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/manifest+json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"name": "spomory", "short_name": "spomory", "start_url": "/", "display": "standalone",
+		"background_color": "#13171f", "theme_color": "#1db954",
+		"icons": []map[string]string{{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
+	})
+}
+
+// --- helpers ---------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	s.Log.Error("request failed", "err", err)
+	http.Error(w, "Something went wrong: "+err.Error(), http.StatusInternalServerError)
+}
+
+func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, msg string) {
+	sep := "?"
+	if strings.Contains(to, "?") {
+		sep = "&"
+	}
+	http.Redirect(w, r, to+sep+"flash="+url.QueryEscape(msg), http.StatusSeeOther)
+}
+
+// backTo returns the form's "back" field if it is a local path, else def.
+func backTo(r *http.Request, def string) string {
+	b := r.FormValue("back")
+	if strings.HasPrefix(b, "/") && !strings.HasPrefix(b, "//") {
+		return b
+	}
+	return def
+}

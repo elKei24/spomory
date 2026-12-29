@@ -1,0 +1,156 @@
+package collector
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/elKei24/spomory/internal/app"
+	"github.com/elKei24/spomory/internal/secrets"
+	"github.com/elKei24/spomory/internal/spotify"
+	"github.com/elKei24/spomory/internal/spotifytest"
+	"github.com/elKei24/spomory/internal/store"
+)
+
+func setup(t *testing.T) (*spotifytest.Fake, *app.App, *Collector, int64) {
+	t.Helper()
+	fake := spotifytest.New()
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	box, _ := secrets.New(bytes.Repeat([]byte{1}, 32))
+	sp := spotify.New("cid", "", "http://x/cb")
+	sp.AccountsURL, sp.APIURL = srv.URL, srv.URL+"/v1"
+	a := app.New(st, sp, box, slog.New(slog.NewTextHandler(bytes.NewBuffer(nil), nil)))
+	u, err := a.ConnectUser(context.Background(), spotify.User{ID: "fakeuser", DisplayName: "F"},
+		spotify.Token{AccessToken: "access-0", RefreshToken: "refresh-0", Expiry: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fake, a, New(a, time.Hour), u.ID
+}
+
+func TestPollStoresPlaysAndProgress(t *testing.T) {
+	fake, a, c, uid := setup(t)
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Second)
+	fake.AddAlbum(spotifytest.Album{ID: "asot1", Name: "ASOT 1", Artists: []string{"Armin van Buuren"}, TotalTracks: 30})
+	fake.Listen("asot1", 1, 6, now.Add(-time.Hour))
+	if _, err := a.Store.CreateShow(ctx, store.Show{UserID: uid, Name: "ASOT", TitlePattern: `^ASOT\s*(?P<episode>\d+)`}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.Status(uid); st.NewPlays != 6 || st.LastError != "" {
+		t.Fatalf("status after first poll: %+v", st)
+	}
+	ov, err := a.Overview(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ov) != 1 || ov[0].Current == nil {
+		t.Fatalf("overview: %+v", ov)
+	}
+	cur := ov[0].Current
+	if cur.EpisodeNumber != 1 || cur.LastTrack != 6 || cur.TotalTracks != 30 || cur.Done() {
+		t.Errorf("current: ep=%d track=%d total=%d done=%v", cur.EpisodeNumber, cur.LastTrack, cur.TotalTracks, cur.Done())
+	}
+
+	// Second poll with nothing new: no duplicates, cursor honoured.
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := a.Store.CountPlays(ctx, uid); n != 6 {
+		t.Errorf("plays after idle poll = %d", n)
+	}
+	if st := c.Status(uid); st.NewPlays != 0 {
+		t.Errorf("NewPlays after idle poll = %d", st.NewPlays)
+	}
+
+	// Listen further: only the new plays arrive.
+	fake.Listen("asot1", 7, 9, now.Add(-10*time.Minute))
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.Status(uid); st.NewPlays != 3 {
+		t.Errorf("NewPlays = %d, want 3", st.NewPlays)
+	}
+	ov, _ = a.Overview(ctx, uid)
+	if ov[0].Current.LastTrack != 9 {
+		t.Errorf("last track = %d, want 9", ov[0].Current.LastTrack)
+	}
+	gaps, _ := a.Store.ListGaps(ctx, uid, 10)
+	if len(gaps) != 0 {
+		t.Errorf("unexpected gaps: %+v", gaps)
+	}
+}
+
+func TestPollDetectsGapAndRateLimit(t *testing.T) {
+	fake, a, c, uid := setup(t)
+	ctx := context.Background()
+	now := time.Now()
+	fake.AddAlbum(spotifytest.Album{ID: "x", Name: "X", Artists: []string{"Y"}, TotalTracks: 100})
+	fake.Listen("x", 1, 10, now.Add(-10*time.Hour))
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	// 60 more plays: Spotify's window only shows the newest 50 -> gap.
+	fake.Listen("x", 11, 70, now.Add(-time.Hour))
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	gaps, _ := a.Store.ListGaps(ctx, uid, 10)
+	if len(gaps) != 1 {
+		t.Fatalf("gaps = %+v, want 1", gaps)
+	}
+	if n, _ := a.Store.CountPlays(ctx, uid); n != 60 {
+		t.Errorf("plays = %d, want 60", n)
+	}
+
+	fake.FailWith = 429
+	err := c.PollUser(ctx, uid)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	st := c.Status(uid)
+	if st.PausedUntil.Before(now.Add(5*time.Second)) || st.LastError == "" {
+		t.Errorf("status after 429: %+v", st)
+	}
+	fake.FailWith = 0
+	// Paused: poll is skipped without error.
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Errorf("paused poll returned %v", err)
+	}
+}
+
+func TestTokenRefresh(t *testing.T) {
+	fake, a, _, uid := setup(t)
+	ctx := context.Background()
+	// Expire the token.
+	u, _ := a.Store.GetUser(ctx, uid)
+	if err := a.Store.UpdateTokens(ctx, uid, u.RefreshTokenEnc, u.AccessTokenEnc, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := a.AccessToken(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok != "access-1" || fake.Refreshes != 1 {
+		t.Errorf("token=%q refreshes=%d", tok, fake.Refreshes)
+	}
+	// Rotated refresh token persisted.
+	u, _ = a.Store.GetUser(ctx, uid)
+	r, _ := a.Secrets.Decrypt(u.RefreshTokenEnc)
+	if r != "refresh-1" {
+		t.Errorf("refresh token not rotated: %q", r)
+	}
+}

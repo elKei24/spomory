@@ -1,0 +1,159 @@
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/elKei24/spomory/internal/app"
+	"github.com/elKei24/spomory/internal/collector"
+	"github.com/elKei24/spomory/internal/secrets"
+	"github.com/elKei24/spomory/internal/spotify"
+	"github.com/elKei24/spomory/internal/spotifytest"
+	"github.com/elKei24/spomory/internal/store"
+)
+
+func TestFullFlow(t *testing.T) {
+	fake := spotifytest.New()
+	fake.Demo(time.Now())
+	fakeSrv := httptest.NewServer(fake)
+	defer fakeSrv.Close()
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	box, _ := secrets.New(bytes.Repeat([]byte{2}, 32))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	var srv *httptest.Server
+	sp := spotify.New("cid", "", "")
+	sp.AccountsURL, sp.APIURL = fakeSrv.URL, fakeSrv.URL+"/v1"
+	a := app.New(st, sp, box, log)
+	col := collector.New(a, time.Hour)
+	// BaseURL is only known after the test server starts; build then wire.
+	srv = httptest.NewUnstartedServer(nil)
+	srv.Start()
+	defer srv.Close()
+	sp.RedirectURL = srv.URL + "/auth/callback"
+	web, err := New(a, col, srv.URL, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Config.Handler = web.Handler()
+
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+
+	// Landing page.
+	body := get(t, client, srv.URL+"/", 200)
+	if !strings.Contains(body, "Connect Spotify") {
+		t.Fatal("landing page missing connect button")
+	}
+
+	// Login round-trips through the fake and lands on /unassigned.
+	resp, err := client.Get(srv.URL + "/auth/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(resp.Request.URL.Path, "/unassigned") {
+		t.Fatalf("after login: %d %s", resp.StatusCode, resp.Request.URL)
+	}
+	if !strings.Contains(string(b), "ASOT 1250") || !strings.Contains(string(b), "Looks like episodes") {
+		t.Fatalf("unassigned page lacks demo albums:\n%s", b)
+	}
+
+	// Create a show from the suggested pattern.
+	form := "name=A+State+of+Trance&title_pattern=" + "%5EASOT%5Cs*%28%3FP%3Cepisode%3E%5Cd%2B%29" + "&artist_filter=Armin"
+	resp, err = client.Post(srv.URL+"/shows", "application/x-www-form-urlencoded", strings.NewReader(form))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(resp.Request.URL.Path, "/shows/") {
+		t.Fatalf("create show landed on %s: %s", resp.Request.URL, b)
+	}
+	page := string(b)
+	for _, want := range []string{"Episode 1250", "track 6 of 32", "Episode 1249", "Finished"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("show page missing %q", want)
+		}
+	}
+
+	// Overview shows the current episode with a resume link.
+	body = get(t, client, srv.URL+"/", 200)
+	if !strings.Contains(body, "https://open.spotify.com/album/asot1250?highlight=spotify%3Atrack%3Aasot1250-t06") {
+		t.Errorf("overview lacks resume link:\n%s", body)
+	}
+
+	// JSON API.
+	var ov struct {
+		Shows []struct {
+			Name    string `json:"name"`
+			Current struct {
+				Episode int `json:"episode"`
+				Track   int `json:"track"`
+			} `json:"current"`
+		} `json:"shows"`
+	}
+	json.Unmarshal([]byte(get(t, client, srv.URL+"/api/overview", 200)), &ov)
+	if len(ov.Shows) != 1 || ov.Shows[0].Current.Episode != 1250 || ov.Shows[0].Current.Track != 6 {
+		t.Errorf("api overview: %+v", ov)
+	}
+
+	// Play now: no active device -> 409 with devices, then with a device -> 200.
+	resp, _ = client.Post(srv.URL+"/play/asot1250", "application/json", strings.NewReader(`{"track_id":"asot1250-t06"}`))
+	if resp.StatusCode != 409 {
+		t.Fatalf("play without device: %d", resp.StatusCode)
+	}
+	var dv struct {
+		Devices []spotify.Device `json:"devices"`
+	}
+	json.NewDecoder(resp.Body).Decode(&dv)
+	resp.Body.Close()
+	if len(dv.Devices) != 2 {
+		t.Fatalf("devices: %+v", dv)
+	}
+	resp, _ = client.Post(srv.URL+"/play/asot1250", "application/json", strings.NewReader(`{"track_id":"asot1250-t06","device_id":"dev-pc"}`))
+	resp.Body.Close()
+	if resp.StatusCode != 200 || len(fake.Plays) != 1 || fake.Plays[0].OffsetURI != "spotify:track:asot1250-t06" || fake.Plays[0].ContextURI != "spotify:album:asot1250" {
+		t.Errorf("play: status=%d cmds=%+v", resp.StatusCode, fake.Plays)
+	}
+
+	// Cross-site POST is rejected.
+	req, _ := http.NewRequest("POST", srv.URL+"/poll", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	resp, _ = client.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Errorf("cross-site POST: %d", resp.StatusCode)
+	}
+
+	// Settings renders.
+	body = get(t, client, srv.URL+"/settings", 200)
+	if !strings.Contains(body, "Matches 3 albums") {
+		t.Errorf("settings page lacks match count:\n%s", body)
+	}
+}
+
+func get(t *testing.T, c *http.Client, url string, want int) string {
+	t.Helper()
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != want {
+		t.Fatalf("GET %s: %d\n%s", url, resp.StatusCode, b)
+	}
+	return string(b)
+}

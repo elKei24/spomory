@@ -1,0 +1,37 @@
+:root { --pico-font-size: 100%; --spotify: #1db954; }
+body > header nav .brand { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; }
+.flash { padding: .6rem 1rem; border-radius: var(--pico-border-radius); background: var(--pico-mark-background-color); color: var(--pico-mark-color); }
+.warn { color: #c0392b; }
+.muted { color: var(--pico-muted-color); }
+.small { font-size: .85rem; }
+.hero { text-align: center; padding: 3rem 0; }
+.hero h1 { font-size: 2.6rem; margin-bottom: 1rem; }
+.hero p { max-width: 38rem; margin: 0 auto 1.5rem; }
+a[role=button].spotify, button.spotify { --pico-background-color: var(--spotify); --pico-border-color: var(--spotify); --pico-color: #fff; }
+a[role=button].spotify:hover { --pico-background-color: #1aa34a; --pico-border-color: #1aa34a; }
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.card, .episode { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; margin: 0; padding: 1rem; }
+.episode { grid-template-columns: 4.5rem 1fr; padding: .8rem; }
+.episode.done { opacity: .75; }
+.cover { display: block; aspect-ratio: 1; border-radius: .5rem; overflow: hidden; background: var(--pico-secondary-background); }
+.cover img, .nocover { width: 100%; height: 100%; object-fit: cover; display: block; }
+.body { min-width: 0; }
+.body hgroup { margin-bottom: .5rem; }
+.body h2 { font-size: 1.25rem; margin-bottom: .2rem; }
+.body h2 a { text-decoration: none; }
+.body h3 { font-size: 1.05rem; margin-bottom: .2rem; }
+.body p { margin-bottom: .3rem; }
+.track { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+progress { margin: .2rem 0 .4rem; height: .4rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; }
+.actions [role=button], .actions button { margin: 0; padding: .45rem .9rem; font-size: .9rem; }
+form.inline { display: inline; margin: 0; }
+button.link { background: none; border: none; color: var(--pico-primary); padding: 0 .2rem; margin: 0; text-decoration: underline; font-size: inherit; width: auto; display: inline; }
+button.link.danger, .danger { color: #c0392b; --pico-color: #c0392b; --pico-border-color: #c0392b; }
+summary[role=button].small { padding: .3rem .7rem; font-size: .85rem; width: auto; display: inline-block; }
+.episodes { display: grid; gap: .6rem; }
+#device-list button { display: block; width: 100%; margin-bottom: .5rem; }
+@media (max-width: 480px) {
+  .card { grid-template-columns: 5rem 1fr; padding: .8rem; }
+  .hero h1 { font-size: 2rem; }
+}
