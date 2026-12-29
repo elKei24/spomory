@@ -178,7 +178,6 @@ func (c *Collector) pollUser(ctx context.Context, userID int64) (int, error) {
 			DiscNumber:  it.Track.DiscNumber,
 			TrackNumber: it.Track.TrackNumber,
 			DurationMS:  it.Track.DurationMS,
-			RawJSON:     string(it.Raw),
 		}
 		if it.Context != nil {
 			p.ContextURI = it.Context.URI

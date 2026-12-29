@@ -1,8 +1,9 @@
 # spomory — design
 
-**spomory** (Spotify memory) remembers how far you got in the radio-show
-episodes you listen to on Spotify (ASOT, FSOE, ABGT, …) and gives you a
-one-click way to continue exactly there.
+**spomory** is a memory for the radio shows you follow on Spotify: it
+remembers how far you got in each episode (ASOT, FSOE, ABGT, …) and gives you
+a one-click way to continue exactly there. It is an independent project, not
+affiliated with Spotify AB.
 
 Status: implemented, including new-episode discovery (see README for setup).
 

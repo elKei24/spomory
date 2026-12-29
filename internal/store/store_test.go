@@ -34,7 +34,7 @@ func TestEpisodeProgress(t *testing.T) {
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	play := func(album string, track int, at time.Time) Play {
 		return Play{UserID: uid, PlayedAt: at, TrackID: album + "-" + string(rune('a'+track)), TrackName: "T", Artists: "A",
-			AlbumID: album, DiscNumber: 1, TrackNumber: track, DurationMS: 1000, RawJSON: "{}"}
+			AlbumID: album, DiscNumber: 1, TrackNumber: track, DurationMS: 1000}
 	}
 	plays := []Play{
 		// ep1 fully played
@@ -127,5 +127,39 @@ func TestEpisodeProgress(t *testing.T) {
 	}
 	if len(un) != 1 || un[0].ID != "pop" {
 		t.Errorf("unassigned = %+v", un)
+	}
+}
+
+func TestMigrationDropsRawJSON(t *testing.T) {
+	path := t.TempDir() + "/old.db"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the old schema: a raw_json column with data in it.
+	if _, err := s.db.Exec(`ALTER TABLE plays ADD COLUMN raw_json TEXT NOT NULL DEFAULT ''`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	u, _ := s.UpsertUser(ctx, "u", "U", "r", "a", time.Now())
+	if _, err := s.db.Exec(`INSERT INTO plays (user_id, played_at, track_id, track_name, artists, album_id, disc_number, track_number, duration_ms, raw_json) VALUES (?, 1, 't', 'T', 'A', 'al', 1, 1, 1, '{"big":"blob"}')`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('plays') WHERE name = 'raw_json'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Error("raw_json column still present after migration")
+	}
+	if c, _ := s.CountPlays(ctx, u.ID); c != 1 {
+		t.Errorf("plays lost in migration: %d", c)
 	}
 }

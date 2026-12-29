@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#13171f"/>
-  <circle cx="32" cy="32" r="22" fill="none" stroke="#1db954" stroke-width="6" stroke-dasharray="104 34" stroke-linecap="round" transform="rotate(-90 32 32)"/>
-  <circle cx="32" cy="32" r="6" fill="#1db954"/>
+  <rect width="64" height="64" rx="14" fill="#1b1f2a"/>
+  <circle cx="32" cy="32" r="22" fill="none" stroke="#f08c3a" stroke-width="6" stroke-dasharray="104 34" stroke-linecap="round" transform="rotate(-90 32 32)"/>
+  <circle cx="32" cy="32" r="6" fill="#f08c3a"/>
 </svg>

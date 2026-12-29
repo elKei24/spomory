@@ -1,4 +1,4 @@
-:root { --pico-font-size: 100%; --spotify: #1db954; }
+:root { --pico-font-size: 100%; --accent: #f08c3a; }
 body > header nav .brand { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; }
 .flash { padding: .6rem 1rem; border-radius: var(--pico-border-radius); background: var(--pico-mark-background-color); color: var(--pico-mark-color); }
 .warn { color: #c0392b; }
@@ -7,8 +7,15 @@ body > header nav .brand { display: inline-flex; align-items: center; gap: .4rem
 .hero { text-align: center; padding: 3rem 0; }
 .hero h1 { font-size: 2.6rem; margin-bottom: 1rem; }
 .hero p { max-width: 38rem; margin: 0 auto 1.5rem; }
-a[role=button].spotify, button.spotify { --pico-background-color: var(--spotify); --pico-border-color: var(--spotify); --pico-color: #fff; }
-a[role=button].spotify:hover { --pico-background-color: #1aa34a; --pico-border-color: #1aa34a; }
+/* Links into Spotify carry the official Spotify icon (white on black, the
+   combination allowed on any background), never smaller than 21px. */
+a[role=button].spotify { --pico-background-color: #000; --pico-border-color: #333; --pico-color: #fff; display: inline-flex; align-items: center; gap: .5rem; }
+a[role=button].spotify:hover, a[role=button].spotify:focus { --pico-background-color: #1a1a1a; --pico-border-color: #555; --pico-color: #fff; }
+a[role=button].spotify img { width: 21px; height: 21px; display: block; }
+a.cover:hover img { opacity: .9; }
+body > footer { margin-top: 3rem; padding-bottom: 2rem; font-size: .8rem; color: var(--pico-muted-color); }
+.privacy { margin: 2rem auto 0; max-width: 38rem; text-align: left; }
+.privacy summary { cursor: pointer; }
 .cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
 .card, .episode { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; margin: 0; padding: 1rem; }
 .episode { grid-template-columns: 4.5rem 1fr; padding: .8rem; }
@@ -35,7 +42,7 @@ summary[role=button].small { padding: .3rem .7rem; font-size: .85rem; width: aut
   .card { grid-template-columns: 5rem 1fr; padding: .8rem; }
   .hero h1 { font-size: 2rem; }
 }
-.badge { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: .1rem .4rem; border-radius: .3rem; background: var(--spotify); color: #fff; vertical-align: middle; }
+.badge { display: inline-block; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: .1rem .4rem; border-radius: .3rem; background: var(--accent); color: #1b1f2a; vertical-align: middle; }
 ul.unheard { list-style: none; padding: 0; margin: .6rem 0 0; }
 ul.unheard li { list-style: none; margin-bottom: .25rem; }
 button.link.small { font-size: .85rem; }

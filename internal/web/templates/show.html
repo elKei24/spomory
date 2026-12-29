@@ -8,7 +8,7 @@
 <div class="episodes">
 {{range .Episodes}}
   <article class="episode {{if .Done}}done{{end}}">
-    <div class="cover small">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</div>
+    <a class="cover small" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover"></span>{{end}}</a>
     <div class="body">
       <h3>Episode {{epLabel .}} {{if and .Unheard (not .ManualDone)}}<span class="badge">New</span> {{end}}<span class="muted small">{{.AlbumName}}</span></h3>
       <p class="muted small">released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</p>
@@ -24,13 +24,13 @@
       {{end}}
       <div class="actions">
         {{if .Unheard}}
-        <a role="button" href="{{resumeURL .AlbumID ""}}" class="spotify">Open in Spotify</a>
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="">Play now</button>
+        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Play on Spotify")}}
+        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device without leaving this page">Play on device</button>
         {{else if not .Done}}
-        <a role="button" href="{{resumeURL .AlbumID .LastTrackID}}" class="spotify">Continue</a>
-        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}">Play now</button>
+        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
+        <button class="outline" data-play data-album="{{.AlbumID}}" data-track="{{.LastTrackID}}" title="Start on your active Spotify device without leaving this page">Play on device</button>
         {{else}}
-        <a role="button" href="{{resumeURL .AlbumID ""}}" class="outline secondary">Open album</a>
+        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Open Spotify")}}
         {{end}}
         <form method="post" action="/shows/{{.ShowID}}/episodes/{{.AlbumID}}/done" class="inline">
           <input type="hidden" name="back" value="/shows/{{.ShowID}}">

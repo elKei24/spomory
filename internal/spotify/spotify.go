@@ -267,10 +267,9 @@ type Context struct {
 
 // PlayHistoryItem is one entry of the recently-played list.
 type PlayHistoryItem struct {
-	Track    Track           `json:"track"`
-	PlayedAt time.Time       `json:"played_at"`
-	Context  *Context        `json:"context"`
-	Raw      json.RawMessage `json:"-"`
+	Track    Track     `json:"track"`
+	PlayedAt time.Time `json:"played_at"`
+	Context  *Context  `json:"context"`
 }
 
 // RecentlyPlayed is the recently-played response.
@@ -304,7 +303,7 @@ func (c *Client) RecentlyPlayed(ctx context.Context, access string, after int64)
 		q.Set("after", strconv.FormatInt(after, 10))
 	}
 	var raw struct {
-		Items   []json.RawMessage `json:"items"`
+		Items   []PlayHistoryItem `json:"items"`
 		Cursors *struct {
 			After string `json:"after"`
 		} `json:"cursors"`
@@ -312,15 +311,7 @@ func (c *Client) RecentlyPlayed(ctx context.Context, access string, after int64)
 	if err := c.get(ctx, access, "/me/player/recently-played", q, &raw); err != nil {
 		return RecentlyPlayed{}, err
 	}
-	out := RecentlyPlayed{}
-	for _, r := range raw.Items {
-		var it PlayHistoryItem
-		if err := json.Unmarshal(r, &it); err != nil {
-			return RecentlyPlayed{}, fmt.Errorf("spotify: decoding history item: %w", err)
-		}
-		it.Raw = r
-		out.Items = append(out.Items, it)
-	}
+	out := RecentlyPlayed{Items: raw.Items}
 	if raw.Cursors != nil && raw.Cursors.After != "" {
 		out.CursorAfter, _ = strconv.ParseInt(raw.Cursors.After, 10, 64)
 	}

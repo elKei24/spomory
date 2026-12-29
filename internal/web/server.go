@@ -166,6 +166,9 @@ func (s *Server) funcs() template.FuncMap {
 			return eps
 		},
 		"sub": func(a, b int) int { return a - b },
+		"spotifyLink": func(url, label string) map[string]string {
+			return map[string]string{"URL": url, "Label": label}
+		},
 	}
 }
 
@@ -696,7 +699,7 @@ func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"name": "spomory", "short_name": "spomory", "start_url": "/", "display": "standalone",
-		"background_color": "#13171f", "theme_color": "#1db954",
+		"background_color": "#1b1f2a", "theme_color": "#f08c3a",
 		"icons": []map[string]string{{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})
 }
