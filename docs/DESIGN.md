@@ -156,16 +156,26 @@ the collector for the given time and surface a warning; never tight-loop.
    show the device list from `GET /me/player/devices` and pass `device_id`.
    Requires Premium (already required by Development Mode).
 
-**Web UI.** Server-rendered HTML with a sprinkle of JS; no SPA needed. Pages:
+**Web UI.** Server-rendered HTML from Go's `html/template`, static assets
+embedded with `go:embed`; no SPA, no Node toolchain, no build step. Styling
+with a classless CSS file (Pico CSS) plus a few custom rules for the show
+cards, light and dark mode for free. The only client-side JS is the
+**Play now** button (one `fetch` to `/play/:ep`, show the device picker on
+`404`). Mobile-first: the typical use is opening it on the phone right before
+continuing an episode, so large tap targets, cover art, a web manifest and
+icon so it can be installed to the home screen as a PWA, and Spotify deep
+links that open the Spotify app directly. Pages:
 
 - `/` — one card per show: episode, "track 6 of 32", track title, time since
   last heard, cover art, **Continue** (link) and **Play now** (API) buttons.
 - `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
-- `/settings` — Spotify connect/disconnect, show rules editor with live
-  preview against history, collector status (last poll, gaps, quota warnings).
+- `/settings` — Spotify connect/disconnect, show rules editor (plain form,
+  server-side preview of which albums the rule matches), collector status
+  (last poll, gaps, quota warnings).
 - `/unassigned` — albums that match no rule, with "create show from this".
 
-JSON equivalents under `/api/...` so a widget or CLI can use the same data.
+JSON equivalents under `/api/...` so a widget or CLI can use the same data,
+and so a richer SPA could be added later without backend changes.
 
 ## 5. Data model (SQLite)
 
@@ -197,8 +207,9 @@ the application layer; it is not stored.
 - **Go** (1.23+), single static binary, single process: `net/http` with the
   standard mux, `html/template` for the pages, `modernc.org/sqlite` (pure Go,
   no cgo) for storage, a goroutine with a `time.Ticker` per connected user as
-  the scheduler. No frontend build step; the Play-now button is a small
-  `fetch` call.
+  the scheduler.
+- **Frontend**: server-rendered templates + Pico CSS + a few lines of vanilla
+  JS, all embedded in the binary; installable as a PWA. See "Web UI" above.
 - Why Go: the service is a tiny always-on poller plus a few HTML pages. A
   static binary in a ~15 MB `scratch`/distroless image with low memory use
   suits a NAS, Raspberry Pi or small VPS; the standard library covers HTTP,
@@ -255,5 +266,6 @@ the application layer; it is not stored.
 |---|---|
 | Hosting | Self-hosted, Docker image, SQLite file in a volume. |
 | Language | Go, standard library first. |
+| Frontend | Server-rendered `html/template` + Pico CSS + minimal vanilla JS, PWA-installable; no SPA. |
 | Resume point | Last played track of the episode. |
 | In-track position | Out of scope; Spotify's history does not provide it. Resume at track start. |
