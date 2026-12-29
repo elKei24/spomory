@@ -14,5 +14,9 @@ COPY --from=build /out/spomory /spomory
 ENV DATA_DIR=/data LISTEN_ADDR=:8080
 VOLUME /data
 EXPOSE 8080
+# The image has no shell or curl, so the binary probes its own /healthz.
+# Docker only records the status (see `docker ps`); restarting an unhealthy
+# container is up to an orchestrator or a tool such as autoheal.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/spomory", "-healthcheck"]
 USER nonroot
 ENTRYPOINT ["/spomory"]

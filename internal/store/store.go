@@ -53,6 +53,16 @@ func Open(path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
+// Ping runs a trivial query to check that the database answers. It backs
+// the health check, so it must stay cheap.
+func (s *Store) Ping(ctx context.Context) error {
+	var one int
+	if err := s.db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+		return fmt.Errorf("pinging database: %w", err)
+	}
+	return nil
+}
+
 // Integer ids are AUTOINCREMENT so that a deleted row's id is never handed
 // out again; without it SQLite reuses the largest freed rowid.
 const schema = `

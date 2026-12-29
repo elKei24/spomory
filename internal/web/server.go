@@ -110,7 +110,7 @@ func (s *Server) routes() {
 	static, _ := fs.Sub(staticFS, "static")
 	m.Handle("GET /static/", http.StripPrefix("/static/", cacheControl(http.FileServerFS(static))))
 	m.HandleFunc("GET /manifest.webmanifest", s.manifest)
-	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	m.HandleFunc("GET /healthz", s.healthz)
 
 	m.HandleFunc("GET /{$}", s.index)
 	m.HandleFunc("GET /auth/login", s.authLogin)
@@ -130,6 +130,25 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /play/{album}", s.csrf(s.withUser(s.play)))
 	m.HandleFunc("GET /api/overview", s.withUser(s.apiOverview))
 	s.mux = m
+}
+
+// healthz answers 200 "ok" while the database responds and 503 otherwise.
+// It is unauthenticated and reveals nothing, so monitors and the container
+// health check can probe it. It deliberately ignores the collector: a
+// revoked Spotify token or a rate-limit pause is a per-user condition that
+// a restart would not fix; the settings page shows that status instead.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if s.App != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.App.Store.Ping(ctx); err != nil {
+			s.Log.Error("health check failed", "err", err)
+			http.Error(w, "unhealthy", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	w.Write([]byte("ok"))
 }
 
 func cacheControl(h http.Handler) http.Handler {

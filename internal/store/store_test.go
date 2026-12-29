@@ -193,3 +193,17 @@ func TestIDsNotReused(t *testing.T) {
 		t.Errorf("deleted user still found: %v", err)
 	}
 }
+
+func TestPing(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping on open store: %v", err)
+	}
+	st.Close()
+	if err := st.Ping(context.Background()); err == nil {
+		t.Fatal("Ping on closed store succeeded")
+	}
+}

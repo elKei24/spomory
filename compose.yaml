@@ -16,6 +16,17 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    # GET /healthz answers 200 while the database responds. The image's own
+    # HEALTHCHECK runs this probe already; it is repeated here so the settings
+    # are visible and can be tuned. Docker only records the result (`docker
+    # ps` shows "healthy"): plain Docker does not restart an unhealthy
+    # container, an orchestrator or a watcher such as autoheal does.
+    healthcheck:
+      test: ["CMD", "/spomory", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     environment:
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
