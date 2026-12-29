@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27-alpine AS build
+# Build on the host platform and cross-compile for the target: Go needs no
+# emulation for that, so multi-arch builds stay fast.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/spomory ./cmd/spomory
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/spomory ./cmd/spomory
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/spomory /spomory
