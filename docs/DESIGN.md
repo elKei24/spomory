@@ -30,7 +30,7 @@ Everything below is from the official Web API docs, checked December 2026.
 | Need | Endpoint | Scope | Notes |
 |---|---|---|---|
 | Listening history | `GET /me/player/recently-played` | `user-read-recently-played` | **Hard ceiling of 50 items.** `after`/`before` cursors only filter inside that window; they do not page further back. Each item has `track` (with `album`, `disc_number`, `track_number`, `duration_ms`), `played_at`, and `context` (`album`/`playlist`/… URI, or `null`). Podcast episodes are not included. |
-| Position inside the current track | `GET /me/player` | `user-read-playback-state` | Returns `item`, `context`, `progress_ms`, `is_playing`, `device`. Only meaningful while a device is active. |
+| Position inside the current track | `GET /me/player` | `user-read-playback-state` | Would give `progress_ms`, but only while a device is active and only by polling every minute. **Not used**: track granularity is enough. |
 | Album metadata (title, artists, `total_tracks`, cover) | `GET /albums/{id}` | — | `GET /albums` (several at once) was removed in Feb 2026, so fetch one at a time and cache. |
 | Continue playback | `PUT /me/player/play` | `user-modify-playback-state` | Body: `context_uri` (album), `offset: {uri: track}` or `{position: n}`, `position_ms`. Needs **Premium** and an **active device**; otherwise (observed, not documented) a `404 NO_ACTIVE_DEVICE`. |
 | List devices | `GET /me/player/devices` | `user-read-playback-state` | For a device picker when nothing is active. |
@@ -60,7 +60,6 @@ Show      a recurring radio show you follow            (ASOT, FSOE, ABGT)
 Episode   one Spotify album that belongs to a Show,    (ASOT 1250 → album 3f…)
           with a parsed episode number
 Play      one entry from recently-played, stored forever
-Sample    one snapshot of /me/player (phase 3)         (track, progress_ms)
 Progress  derived, per Episode: last track, furthest track, done?, last_heard
 ```
 
@@ -101,8 +100,6 @@ For each (show, episode), from the stored plays of that album:
 - **done** — `furthest_track` is the album's last track, or the user marked
   it done manually.
 - **last_heard** — `played_at` of `last_track`.
-- **position_ms** (phase 3) — from the latest sample whose track equals
-  `last_track`, otherwise 0.
 
 The show overview picks, per show, the most recently heard episode that is
 not done. Everything else is in the episode list below it (done / in
@@ -118,10 +115,9 @@ recomputed when rules or heuristics change.
 Spotify ◄───┤ Collector (scheduler)      Store (SQLite)        Web (UI + JSON API)       │
  Web API    │  • every 15 min:            • users/tokens        • /            overview    │
             │    recently-played after=…  • plays               • /shows/:id   episodes    │
-            │  • every 1–5 min (phase 3): • albums (cache)      • /resume/:ep  deep link   │
-            │    /me/player sample        • shows (rules)       • /play/:ep    API play    │
-            │  • on new album id:         • samples (phase 3)   • /settings    rules, auth │
-            │    GET /albums/{id}                                                           │
+            │  • on new album id:         • albums (cache)      • /resume/:ep  deep link   │
+            │    GET /albums/{id}         • shows (rules)       • /play/:ep    API play    │
+            │                             • gaps                • /settings    rules, auth │
             └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -155,7 +151,7 @@ the collector for the given time and surface a warning; never tight-loop.
    plain album link (`spotify:album:{albumId}`). A plain track link is *not*
    suitable, because it plays the track outside the album context.
 2. *Play now* — `PUT /me/player/play` with
-   `{context_uri: "spotify:album:…", offset: {uri: "spotify:track:…"}, position_ms}`.
+   `{context_uri: "spotify:album:…", offset: {uri: "spotify:track:…"}}`.
    Zero-click resume on whichever device is active. If no device is active,
    show the device list from `GET /me/player/devices` and pass `device_id`.
    Requires Premium (already required by Development Mode).
@@ -164,7 +160,6 @@ the collector for the given time and surface a warning; never tight-loop.
 
 - `/` — one card per show: episode, "track 6 of 32", track title, time since
   last heard, cover art, **Continue** (link) and **Play now** (API) buttons.
-  A "Now playing" banner when a sample says a show is currently playing.
 - `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
 - `/settings` — Spotify connect/disconnect, show rules editor with live
   preview against history, collector status (last poll, gaps, quota warnings).
@@ -191,30 +186,29 @@ shows     (id, user_id, name, title_pattern, artist_filter, sort_order)
 episodes  (album_id, show_id, episode_number, manual_done, PRIMARY KEY(album_id, show_id))
           -- derived cache, rebuilt when rules change
 
-samples   (id, user_id, observed_at, track_id, album_id, progress_ms,
-           is_playing, device_name)            -- phase 3
-
 gaps      (id, user_id, from_ts, to_ts, noticed_at)
 ```
 
 Progress is computed by a query over `plays` joined to `episodes`, memoised in
 the application layer; it is not stored.
 
-## 6. Tech stack (recommendation)
+## 6. Tech stack
 
-- **TypeScript on Node 22**, single process: Hono (HTTP) + `better-sqlite3`
-  + a simple in-process scheduler. Small, boring, easy to run anywhere.
-- Server-rendered templates (JSX via Hono or Eta) + htmx or vanilla fetch for
-  the Play-now button. No build pipeline for the frontend beyond TS.
+- **Go** (1.23+), single static binary, single process: `net/http` with the
+  standard mux, `html/template` for the pages, `modernc.org/sqlite` (pure Go,
+  no cgo) for storage, a goroutine with a `time.Ticker` per connected user as
+  the scheduler. No frontend build step; the Play-now button is a small
+  `fetch` call.
+- Why Go: the service is a tiny always-on poller plus a few HTML pages. A
+  static binary in a ~15 MB `scratch`/distroless image with low memory use
+  suits a NAS, Raspberry Pi or small VPS; the standard library covers HTTP,
+  templating and scheduling; cross-compiling for arm64 is trivial.
+  Rust would fit as well but costs more iteration time for no benefit here.
 - Config via environment: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`
   (optional with PKCE), `BASE_URL`, `ENCRYPTION_KEY`, `DATA_DIR`.
-- Shipped as a Docker image; runs on a NAS, Raspberry Pi, Fly.io or any VPS.
-  Data is one SQLite file under `DATA_DIR`.
-
-Alternative if you do not want to run a server: Cloudflare Worker with a cron
-trigger (every 15 min) and D1 for storage. Same design, different glue; the
-free tier is more than enough. The code should keep Spotify and storage behind
-small interfaces so this swap stays possible.
+- Shipped as a Docker image; data is one SQLite file under `DATA_DIR`.
+- Spotify client and storage sit behind small interfaces so the logic can be
+  tested with fakes and the storage swapped later if ever needed.
 
 ## 7. Setup flow (first run)
 
@@ -253,17 +247,13 @@ small interfaces so this swap stays possible.
 | 0 | Spotify app, OAuth + token storage, collector writing `plays`, album cache. Verify the `highlight` deep link on all platforms. |
 | 1 | Show rules, progress derivation, overview + show pages, **Continue** link. This is the MVP that solves the stated problem. |
 | 2 | **Play now** via Web API with device picker; mark done / reset. |
-| 3 | Playback-state sampling: in-track position, "now playing" banner, resume at exact `position_ms`. |
-| 4 | New-episode detection (artist albums / search), optional notifications, JSON API polish, Cloudflare Worker deployment option. |
+| 3 | New-episode detection (artist albums / search), optional notifications, JSON API polish. |
 
-## 10. Open decisions
+## 10. Decisions
 
-1. **Hosting**: self-hosted Node + SQLite in Docker (recommended) vs.
-   Cloudflare Worker + D1. Decides the glue code in phase 0.
-2. **Resume point**: last played track (recommended) vs. furthest track.
-   Pure derivation change, can be a per-user setting later.
-3. **In-track position** (phase 3) needs `/me/player` polling every minute or
-   so while you listen — fine quota-wise, but worth confirming you want
-   "track 6 at 2:13" rather than just "track 6".
-4. **Language**: TypeScript recommended; Python (FastAPI + SQLite) would work
-   equally well if preferred.
+| Topic | Decision |
+|---|---|
+| Hosting | Self-hosted, Docker image, SQLite file in a volume. |
+| Language | Go, standard library first. |
+| Resume point | Last played track of the episode. |
+| In-track position | Out of scope; Spotify's history does not provide it. Resume at track start. |
