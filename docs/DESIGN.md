@@ -1,0 +1,269 @@
+# spomory — design
+
+**spomory** (Spotify memory) remembers how far you got in the radio-show
+episodes you listen to on Spotify (ASOT, FSOE, ABGT, …) and gives you a
+one-click way to continue exactly there.
+
+Status: design draft, nothing implemented yet.
+
+## 1. Problem
+
+Shows like *A State of Trance* are published on Spotify as albums whose title
+carries the show abbreviation and the episode number (e.g. `ASOT 1250`). Each
+episode is 2+ hours and 30–70 tracks long, so it is rarely finished in one
+sitting. Spotify has no per-album "resume" position: once you play something
+else, the only trace of where you were is buried in the recently-played list,
+and that list only holds the last 50 tracks.
+
+spomory should:
+
+1. Connect to your Spotify account once.
+2. Keep its own, unlimited listening history for the shows you care about.
+3. Answer, per show: *which episode are you on, which track, when did you
+   last listen* — e.g. "ASOT 1250 · track 6 of 32 · 2 days ago".
+4. Offer a link / button that continues playback right there.
+
+## 2. What Spotify gives us (and does not)
+
+Everything below is from the official Web API docs, checked December 2026.
+
+| Need | Endpoint | Scope | Notes |
+|---|---|---|---|
+| Listening history | `GET /me/player/recently-played` | `user-read-recently-played` | **Hard ceiling of 50 items.** `after`/`before` cursors only filter inside that window; they do not page further back. Each item has `track` (with `album`, `disc_number`, `track_number`, `duration_ms`), `played_at`, and `context` (`album`/`playlist`/… URI, or `null`). Podcast episodes are not included. |
+| Position inside the current track | `GET /me/player` | `user-read-playback-state` | Returns `item`, `context`, `progress_ms`, `is_playing`, `device`. Only meaningful while a device is active. |
+| Album metadata (title, artists, `total_tracks`, cover) | `GET /albums/{id}` | — | `GET /albums` (several at once) was removed in Feb 2026, so fetch one at a time and cache. |
+| Continue playback | `PUT /me/player/play` | `user-modify-playback-state` | Body: `context_uri` (album), `offset: {uri: track}` or `{position: n}`, `position_ms`. Needs **Premium** and an **active device**; otherwise (observed, not documented) a `404 NO_ACTIVE_DEVICE`. |
+| List devices | `GET /me/player/devices` | `user-read-playback-state` | For a device picker when nothing is active. |
+| Search / new-episode discovery | `GET /search` | — | Still available but `limit` max is now 10. Optional, later phase. |
+
+Platform constraints that shape the design:
+
+- **Development Mode** (what a personal app gets): Premium account required,
+  at most **5 authorized users** per client ID, request quota is shared per
+  developer account and not published; `429` with `reason: QUOTA_EXCEEDED`
+  means stop, not retry.
+- **History is lossy**: anything that scrolls out of the 50-track window
+  before we fetch it is gone forever. spomory therefore has to **poll
+  continuously from a server**, not only when you open the UI.
+- `context` can be `null` (some clients, Smart Shuffle, etc.). The track's own
+  `album` field is the fallback for identifying the episode.
+- The recently-played list contains tracks that were played (roughly) 30 s or
+  more; the current track shows up only after that. `played_at` is treated as
+  an opaque ordering key, not as start or end time.
+- Redirect URIs must be HTTPS, except the `http://127.0.0.1:<port>` loopback
+  for local development (`localhost` is not accepted).
+
+## 3. Core concepts
+
+```
+Show      a recurring radio show you follow            (ASOT, FSOE, ABGT)
+Episode   one Spotify album that belongs to a Show,    (ASOT 1250 → album 3f…)
+          with a parsed episode number
+Play      one entry from recently-played, stored forever
+Sample    one snapshot of /me/player (phase 3)         (track, progress_ms)
+Progress  derived, per Episode: last track, furthest track, done?, last_heard
+```
+
+### Show matching
+
+Shows are user-defined rules, because album naming differs per show and may
+change over time:
+
+```yaml
+shows:
+  - id: asot
+    name: A State of Trance
+    title_pattern: '^ASOT\s*(?<episode>\d+)'      # regex with named group
+    artists: ['Armin van Buuren']                 # optional, any-of
+  - id: abgt
+    name: Group Therapy
+    title_pattern: '^Group Therapy\s*(?<episode>\d+)'
+  - id: fsoe
+    name: Future Sound of Egypt
+    title_pattern: '\bFSOE\s*(?<episode>\d+)'
+```
+
+The UI also lists **unassigned albums** from your history that look like
+episodes (≥ 15 tracks, a number in the title) so a rule can be created from a
+real example in one click. Matching runs against the cached album title and
+artists, never against Spotify live, so rules can be edited and re-applied to
+the whole history at any time.
+
+### Progress derivation
+
+For each (show, episode), from the stored plays of that album:
+
+- **last_track** — the most recently played track of this episode
+  (by `played_at`). This is the resume point: if you skipped back to track 6,
+  that is where you are; if you skipped forward to 20, that is where you are.
+- **furthest_track** — max `(disc_number, track_number)` ever played. Shown
+  as secondary info and used for completion.
+- **done** — `furthest_track` is the album's last track, or the user marked
+  it done manually.
+- **last_heard** — `played_at` of `last_track`.
+- **position_ms** (phase 3) — from the latest sample whose track equals
+  `last_track`, otherwise 0.
+
+The show overview picks, per show, the most recently heard episode that is
+not done. Everything else is in the episode list below it (done / in
+progress / seen but barely started).
+
+Progress is a pure function of the raw `plays` table, so it can always be
+recomputed when rules or heuristics change.
+
+## 4. Architecture
+
+```
+            ┌──────────────────────────── spomory (one process) ─────────────────────────┐
+Spotify ◄───┤ Collector (scheduler)      Store (SQLite)        Web (UI + JSON API)       │
+ Web API    │  • every 15 min:            • users/tokens        • /            overview    │
+            │    recently-played after=…  • plays               • /shows/:id   episodes    │
+            │  • every 1–5 min (phase 3): • albums (cache)      • /resume/:ep  deep link   │
+            │    /me/player sample        • shows (rules)       • /play/:ep    API play    │
+            │  • on new album id:         • samples (phase 3)   • /settings    rules, auth │
+            │    GET /albums/{id}                                                           │
+            └───────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Collector.** One job per connected user. Every ~15 minutes it calls
+recently-played with `limit=50&after=<cursor>`; the cursor is the `cursors.after`
+value from the previous successful call (first run: no cursor, take all 50).
+Items are upserted into `plays` with a unique key `(user, played_at, track_id)`.
+If the call returns 50 items *and* the oldest one is not the one directly
+after our cursor, we may have missed plays: a `gap` row is recorded and shown
+in the UI ("history may be incomplete between 14:10 and 16:40"). Every album
+id not yet in `albums` triggers one `GET /albums/{id}` (cached forever, with
+periodic refresh for `total_tracks`). Why 15 minutes: 50 tracks of 3–5 min is
+2.5–4 hours of listening, so even 60 minutes would be safe; 15 minutes gives
+headroom for short tracks and keeps the UI reasonably fresh at ~100 requests
+per day.
+
+**Token handling.** Authorization Code flow with PKCE. Refresh tokens rotate
+on every refresh, so the new one is persisted immediately. Tokens are
+encrypted at rest with a server-side key from the environment.
+
+**Rate limiting.** Respect `Retry-After` on `429`. On `QUOTA_EXCEEDED` pause
+the collector for the given time and surface a warning; never tight-loop.
+
+**Resume (two flavours).**
+
+1. *Link* — `https://open.spotify.com/album/{albumId}?highlight=spotify:track:{trackId}`.
+   Opens the album in the Spotify app or web player with that track
+   highlighted; one tap on it continues the episode in order. The `highlight`
+   parameter is what Spotify's own UI emits but it is undocumented, so it must
+   be verified on desktop, iOS and Android during implementation. Fallback:
+   plain album link (`spotify:album:{albumId}`). A plain track link is *not*
+   suitable, because it plays the track outside the album context.
+2. *Play now* — `PUT /me/player/play` with
+   `{context_uri: "spotify:album:…", offset: {uri: "spotify:track:…"}, position_ms}`.
+   Zero-click resume on whichever device is active. If no device is active,
+   show the device list from `GET /me/player/devices` and pass `device_id`.
+   Requires Premium (already required by Development Mode).
+
+**Web UI.** Server-rendered HTML with a sprinkle of JS; no SPA needed. Pages:
+
+- `/` — one card per show: episode, "track 6 of 32", track title, time since
+  last heard, cover art, **Continue** (link) and **Play now** (API) buttons.
+  A "Now playing" banner when a sample says a show is currently playing.
+- `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
+- `/settings` — Spotify connect/disconnect, show rules editor with live
+  preview against history, collector status (last poll, gaps, quota warnings).
+- `/unassigned` — albums that match no rule, with "create show from this".
+
+JSON equivalents under `/api/...` so a widget or CLI can use the same data.
+
+## 5. Data model (SQLite)
+
+```sql
+users     (id, spotify_user_id UNIQUE, display_name, refresh_token_enc,
+           access_token_enc, access_expires_at, history_cursor, created_at)
+
+plays     (id, user_id, played_at, track_id, track_name, artists,
+           album_id, disc_number, track_number, duration_ms,
+           context_uri, raw_json,
+           UNIQUE(user_id, played_at, track_id))
+
+albums    (id, name, artists, total_tracks, release_date,
+           image_url, spotify_url, fetched_at)
+
+shows     (id, user_id, name, title_pattern, artist_filter, sort_order)
+
+episodes  (album_id, show_id, episode_number, manual_done, PRIMARY KEY(album_id, show_id))
+          -- derived cache, rebuilt when rules change
+
+samples   (id, user_id, observed_at, track_id, album_id, progress_ms,
+           is_playing, device_name)            -- phase 3
+
+gaps      (id, user_id, from_ts, to_ts, noticed_at)
+```
+
+Progress is computed by a query over `plays` joined to `episodes`, memoised in
+the application layer; it is not stored.
+
+## 6. Tech stack (recommendation)
+
+- **TypeScript on Node 22**, single process: Hono (HTTP) + `better-sqlite3`
+  + a simple in-process scheduler. Small, boring, easy to run anywhere.
+- Server-rendered templates (JSX via Hono or Eta) + htmx or vanilla fetch for
+  the Play-now button. No build pipeline for the frontend beyond TS.
+- Config via environment: `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`
+  (optional with PKCE), `BASE_URL`, `ENCRYPTION_KEY`, `DATA_DIR`.
+- Shipped as a Docker image; runs on a NAS, Raspberry Pi, Fly.io or any VPS.
+  Data is one SQLite file under `DATA_DIR`.
+
+Alternative if you do not want to run a server: Cloudflare Worker with a cron
+trigger (every 15 min) and D1 for storage. Same design, different glue; the
+free tier is more than enough. The code should keep Spotify and storage behind
+small interfaces so this swap stays possible.
+
+## 7. Setup flow (first run)
+
+1. Create an app at developer.spotify.com (Development Mode): add your
+   Spotify account under *User Management*, set the redirect URI to
+   `${BASE_URL}/auth/callback`.
+2. Start spomory, open it, click **Connect Spotify**, approve the scopes
+   `user-read-recently-played user-read-playback-state user-modify-playback-state`.
+3. spomory immediately imports the current 50 recently-played tracks and
+   starts polling.
+4. Visit `/unassigned`, turn the ASOT/FSOE/ABGT albums it finds into show
+   rules. From now on every episode is tracked.
+
+## 8. Edge cases
+
+- **Same track in several episodes** (re-plays, year mixes): plays are keyed
+  by album id, so attribution is unambiguous as long as `context` or
+  `track.album` points at the episode album.
+- **Episode split across several albums** (ABGT 400 was one 71-track album,
+  specials come as "Pt. 1 / Pt. 2"): the rule's named groups can include an
+  optional `part`; the UI shows parts as sub-rows of one episode.
+- **Re-listening a finished episode**: progress becomes "in progress" again
+  unless the episode is manually marked done; a "sticky done" toggle avoids
+  flip-flopping.
+- **Private session** in the Spotify client: plays are not reported by the
+  API; nothing we can do except say so in the docs.
+- **Missed window** (listened to >50 tracks between polls, server was down):
+  gap recorded and displayed; progress may understate reality.
+- **Multiple users**: the model is per-user from day one, bounded by the
+  5-user Development Mode cap.
+
+## 9. Phases
+
+| Phase | Deliverable |
+|---|---|
+| 0 | Spotify app, OAuth + token storage, collector writing `plays`, album cache. Verify the `highlight` deep link on all platforms. |
+| 1 | Show rules, progress derivation, overview + show pages, **Continue** link. This is the MVP that solves the stated problem. |
+| 2 | **Play now** via Web API with device picker; mark done / reset. |
+| 3 | Playback-state sampling: in-track position, "now playing" banner, resume at exact `position_ms`. |
+| 4 | New-episode detection (artist albums / search), optional notifications, JSON API polish, Cloudflare Worker deployment option. |
+
+## 10. Open decisions
+
+1. **Hosting**: self-hosted Node + SQLite in Docker (recommended) vs.
+   Cloudflare Worker + D1. Decides the glue code in phase 0.
+2. **Resume point**: last played track (recommended) vs. furthest track.
+   Pure derivation change, can be a per-user setting later.
+3. **In-track position** (phase 3) needs `/me/player` polling every minute or
+   so while you listen — fine quota-wise, but worth confirming you want
+   "track 6 at 2:13" rather than just "track 6".
+4. **Language**: TypeScript recommended; Python (FastAPI + SQLite) would work
+   equally well if preferred.
