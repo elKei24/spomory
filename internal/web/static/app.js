@@ -51,4 +51,21 @@
     e.preventDefault();
     play(btn.dataset.album, btn.dataset.track, null, btn);
   });
+
+  // The Content-Security-Policy allows no inline handlers, so the small
+  // behaviours live here: data-close closes a dialog, data-confirm asks
+  // before a button or form goes through.
+  document.addEventListener('click', (e) => {
+    const closer = e.target.closest('[data-close]');
+    if (closer) {
+      document.getElementById(closer.dataset.close).close();
+      return;
+    }
+    const btn = e.target.closest('button[data-confirm]');
+    if (btn && !confirm(btn.dataset.confirm)) e.preventDefault();
+  });
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form[data-confirm]');
+    if (form && !confirm(form.dataset.confirm)) e.preventDefault();
+  });
 })();

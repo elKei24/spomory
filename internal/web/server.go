@@ -73,7 +73,36 @@ func New(a *app.App, c *collector.Collector, baseURL string, log *slog.Logger) (
 }
 
 // Handler returns the root handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.harden(s.mux) }
+
+// maxBodyBytes caps request bodies. Forms and the play request are tiny.
+const maxBodyBytes = 1 << 20
+
+// harden sets the response headers every answer gets and bounds request
+// bodies. The policy allows scripts and styles from this origin only, so
+// the templates carry no inline handlers; cover images are loaded from
+// Spotify's CDN, hence img-src https:.
+func (s *Server) harden(h http.Handler) http.Handler {
+	csp := "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https:; " +
+		"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("Content-Security-Policy", csp)
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("X-Frame-Options", "DENY")
+		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		// Pages show personal listening history; static files override this.
+		hd.Set("Cache-Control", "no-store")
+		if s.secure {
+			hd.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		}
+		h.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) routes() {
 	m := http.NewServeMux()
