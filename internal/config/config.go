@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -75,6 +77,22 @@ func Load() (Config, error) {
 		}
 	}
 	return c, errors.Join(errs...)
+}
+
+// Warnings lists settings that work but weaken security, for the log at
+// start-up.
+func (c Config) Warnings() []string {
+	var out []string
+	if u, err := url.Parse(c.BaseURL); err == nil && u.Scheme == "http" {
+		h := u.Hostname()
+		if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			out = append(out, "BASE_URL uses plain HTTP on a non-loopback host: the session cookie travels unencrypted and is not marked Secure; serve spomory over HTTPS")
+		}
+	}
+	if c.SpotifyAccountsURL != "" || c.SpotifyAPIURL != "" {
+		out = append(out, "SPOTIFY_ACCOUNTS_URL/SPOTIFY_API_URL are set: Spotify tokens are sent to these endpoints instead of Spotify (development only)")
+	}
+	return out
 }
 
 func envOr(name, def string) string {

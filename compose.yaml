@@ -4,8 +4,18 @@ services:
     # To build locally instead: comment out `image` and uncomment `build`.
     # build: .
     restart: unless-stopped
+    # Bound to this host only: put a reverse proxy that terminates HTTPS in
+    # front (Spotify accepts no plain-HTTP redirect URI but 127.0.0.1). If the
+    # proxy runs in another container, share a network with it instead and
+    # drop the port mapping; to expose the port directly, use "8080:8080".
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    # The image is a single static binary that writes only to /data; /tmp
+    # is kept in memory for SQLite's temporary files.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     environment:
       SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID}
       SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
