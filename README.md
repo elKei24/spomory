@@ -106,6 +106,14 @@ updates are merged automatically once CI passes.
 
 ## Development
 
+Commit messages must follow Conventional Commits (see Releases). The release
+workflow rejects a push to `main` whose commits do not, and a local hook
+catches it earlier:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ```sh
 go test ./...
 

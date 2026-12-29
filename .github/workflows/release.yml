@@ -1,5 +1,6 @@
-# Every push to main runs the checks, lets semantic-release decide from the Conventional Commits
-# history whether a new version is due, and if so creates the tag and the GitHub release, then
+# Every push to main checks that its commit messages follow Conventional Commits (the local
+# commit-msg hook in .githooks does the same before a commit is made), runs the checks, lets
+# semantic-release decide from the Conventional Commits history whether a new version is due, and if so creates the tag and the GitHub release, then
 # builds that tag as a multi-arch Docker image and pushes it to GitHub Container Registry as
 # ghcr.io/<owner>/spomory:<version>, :<major>.<minor>, :<major> and :latest. Commits that do not
 # warrant a release (docs, ci, chore, ...) stop after the release job.
@@ -39,6 +40,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # semantic-release needs the tags and the full history since the last one
+      - name: Check commit messages
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # All commits of this push; after a force push or on the first push only the head commit.
+          if [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            commits=$(git rev-list --no-merges "$BEFORE..$AFTER")
+          else
+            commits=$AFTER
+          fi
+          status=0
+          for c in $commits; do
+            git log -1 --format=%B "$c" | scripts/check-commit-message.sh || { echo "  in commit $c"; status=1; }
+          done
+          exit $status
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
