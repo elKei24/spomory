@@ -104,7 +104,8 @@ would not fix it.
 - Every six hours, and whenever a show rule changes, spomory asks Spotify for
   the newest albums of each show's artist and lists the episodes you have not
   played yet as **New**, with their release dates. Skip one and it disappears
-  from that list.
+  from that list. Episodes older than the first one you heard are not new; the
+  show's page still lists them.
 - **Play on Spotify** opens the album in the Spotify app with that track
   highlighted. **Play on device** starts the album at that track on your
   active Spotify device through the Web API, or lets you pick a device.

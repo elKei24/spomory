@@ -16,7 +16,7 @@
   <article class="row {{if .Done}}done{{end}}">
     <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{epLabel .}}</span>{{end}}</a>
     <div class="body">
-      <h3>Episode {{epLabel .}} {{if and .Unheard (not .ManualDone)}}<span class="badge">New</span>{{end}} <span class="title">{{.AlbumName}}</span></h3>
+      <h3>Episode {{epLabel .}} {{if $.Data.IsNew .}}<span class="badge">New</span>{{end}} <span class="title">{{.AlbumName}}</span></h3>
       <p class="meta">released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</p>
       {{if .Unheard}}
         <p class="status {{if .ManualDone}}muted{{end}}">{{if .ManualDone}}Skipped{{else}}Not started{{end}}</p>
@@ -42,7 +42,7 @@
           <input type="hidden" name="back" value="/shows/{{.ShowID}}">
           {{if .ManualDone}}
             <input type="hidden" name="done" value="0"><button class="link">{{if .Unheard}}Unskip{{else}}Unmark done{{end}}</button>
-          {{else if not .Done}}
+          {{else if and (not .Done) (or (not .Unheard) ($.Data.IsNew .))}}
             <input type="hidden" name="done" value="1"><button class="link">{{if .Unheard}}Skip{{else}}Mark done{{end}}</button>
           {{end}}
         </form>

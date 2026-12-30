@@ -624,7 +624,7 @@ func (s *Store) SetManualDone(ctx context.Context, userID string, showID int64, 
 
 // EpisodeProgress is the derived listening state of one episode. An episode
 // discovered from Spotify but never played has PlayCount 0 and zero Last*
-// fields.
+// and FirstPlayedAt fields.
 type EpisodeProgress struct {
 	ShowID        int64
 	AlbumID       string
@@ -642,6 +642,7 @@ type EpisodeProgress struct {
 	LastDisc      int
 	LastTrack     int
 	LastPlayedAt  time.Time
+	FirstPlayedAt time.Time
 	FurthestDisc  int
 	FurthestTrack int
 	PlayCount     int
@@ -667,12 +668,13 @@ func (s *Store) ListEpisodeProgress(ctx context.Context, userID string, showID i
 SELECT e.show_id, e.album_id, e.episode_number, e.part, e.manual_done,
        a.name, a.artists, a.image_url, a.total_tracks, a.release_date,
        lp.track_id, lp.track_name, lp.artists, lp.disc_number, lp.track_number, lp.played_at,
-       f.disc_number, f.track_number, f.n
+       f.disc_number, f.track_number, f.n, f.first_played_at
 FROM episodes e
 JOIN albums a ON a.id = e.album_id
 LEFT JOIN plays lp ON lp.id = (SELECT id FROM plays WHERE user_id = e.user_id AND album_id = e.album_id ORDER BY played_at DESC, id DESC LIMIT 1)
-LEFT JOIN (SELECT album_id, disc_number, track_number, n FROM (
+LEFT JOIN (SELECT album_id, disc_number, track_number, n, first_played_at FROM (
         SELECT album_id, disc_number, track_number, COUNT(*) OVER (PARTITION BY album_id) AS n,
+               MIN(played_at) OVER (PARTITION BY album_id) AS first_played_at,
                ROW_NUMBER() OVER (PARTITION BY album_id ORDER BY disc_number DESC, track_number DESC) AS rn
         FROM plays WHERE user_id = ?) WHERE rn = 1) f ON f.album_id = e.album_id
 WHERE e.user_id = ? AND e.show_id = ?
@@ -685,17 +687,18 @@ ORDER BY e.episode_number DESC, e.part`, userID, userID, showID)
 	for rows.Next() {
 		var p EpisodeProgress
 		var trackID, trackName, artists sql.NullString
-		var lastDisc, lastTrack, played, fDisc, fTrack, n sql.NullInt64
+		var lastDisc, lastTrack, played, fDisc, fTrack, n, firstPlayed sql.NullInt64
 		if err := rows.Scan(&p.ShowID, &p.AlbumID, &p.EpisodeNumber, &p.Part, &p.ManualDone,
 			&p.AlbumName, &p.AlbumArtists, &p.ImageURL, &p.TotalTracks, &p.ReleaseDate,
 			&trackID, &trackName, &artists, &lastDisc, &lastTrack, &played,
-			&fDisc, &fTrack, &n); err != nil {
+			&fDisc, &fTrack, &n, &firstPlayed); err != nil {
 			return nil, err
 		}
 		if played.Valid { // heard at least once
 			p.LastTrackID, p.LastTrackName, p.LastArtists = trackID.String, trackName.String, artists.String
 			p.LastDisc, p.LastTrack = int(lastDisc.Int64), int(lastTrack.Int64)
 			p.LastPlayedAt = time.UnixMilli(played.Int64)
+			p.FirstPlayedAt = time.UnixMilli(firstPlayed.Int64)
 			p.FurthestDisc, p.FurthestTrack, p.PlayCount = int(fDisc.Int64), int(fTrack.Int64), int(n.Int64)
 		}
 		out = append(out, p)

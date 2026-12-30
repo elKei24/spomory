@@ -132,10 +132,34 @@ func (a *App) RebuildEpisodes(ctx context.Context, userID string) error {
 type ShowSummary struct {
 	Show       store.Show
 	Current    *store.EpisodeProgress  // episode to continue, nil if nothing heard yet
-	Unheard    []store.EpisodeProgress // known episodes never played, newest first
+	Unheard    []store.EpisodeProgress // new episodes (see IsNew), newest first
 	Done       int
 	InProgress int
 	Episodes   []store.EpisodeProgress
+
+	firstHeard int // number of the episode heard first, 0 if nothing heard yet
+}
+
+// IsNew reports whether an episode is offered as new: never played, not
+// skipped, and not older than the episode the user started the show with.
+func (s ShowSummary) IsNew(e store.EpisodeProgress) bool {
+	return e.Unheard() && !e.ManualDone && e.EpisodeNumber >= s.firstHeard
+}
+
+// firstHeardEpisode goes by play time rather than by lowest number, so that
+// playing an old episode later does not turn everything after it new.
+func firstHeardEpisode(eps []store.EpisodeProgress) int {
+	var first *store.EpisodeProgress
+	for i := range eps {
+		e := &eps[i]
+		if !e.Unheard() && (first == nil || e.FirstPlayedAt.Before(first.FirstPlayedAt)) {
+			first = e
+		}
+	}
+	if first == nil {
+		return 0
+	}
+	return first.EpisodeNumber
 }
 
 // Overview returns all shows of a user with their current episode.
@@ -161,7 +185,7 @@ func (a *App) ShowDetail(ctx context.Context, userID string, sh store.Show) (Sho
 	if err != nil {
 		return ShowSummary{}, err
 	}
-	s := ShowSummary{Show: sh, Episodes: eps}
+	s := ShowSummary{Show: sh, Episodes: eps, firstHeard: firstHeardEpisode(eps)}
 	// Current = the most recently heard episode that is not done; if all are
 	// done, the most recently heard one. Unheard episodes are listed apart.
 	var byRecency []*store.EpisodeProgress
@@ -169,7 +193,9 @@ func (a *App) ShowDetail(ctx context.Context, userID string, sh store.Show) (Sho
 		e := &eps[i]
 		switch {
 		case e.Unheard() && !e.ManualDone:
-			s.Unheard = append(s.Unheard, *e)
+			if s.IsNew(*e) {
+				s.Unheard = append(s.Unheard, *e)
+			}
 			continue
 		case e.Done():
 			s.Done++
