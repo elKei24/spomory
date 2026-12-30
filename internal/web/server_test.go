@@ -79,6 +79,12 @@ func TestFullFlow(t *testing.T) {
 	if !strings.Contains(body, "Connect Spotify") {
 		t.Fatal("landing page missing connect button")
 	}
+	// Spotify's Developer Terms require both before a user connects.
+	for _, want := range []string{`id="privacy"`, `id="terms"`, "third-party beneficiary"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("landing page missing %q", want)
+		}
+	}
 
 	// Login round-trips through the fake and lands on /unassigned.
 	resp, err := client.Get(srv.URL + "/auth/login")

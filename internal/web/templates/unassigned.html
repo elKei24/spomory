@@ -18,6 +18,7 @@
     <div class="body">
       <h3>{{.Name}}</h3>
       <p class="meta">{{.Artists}} · {{.TotalTracks}} tracks · {{.PlayCount}} plays · last {{timeago .LastPlayedAt}}</p>
+      <div class="actions">{{template "spotifylink" (resumeURL .ID "")}}</div>
       <details class="inline-form">
         <summary class="btn sm ghost">Create show from this</summary>
         <form method="post" action="/shows">
