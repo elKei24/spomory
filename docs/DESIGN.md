@@ -184,7 +184,7 @@ icon so it can be installed to the home screen as a PWA, and Spotify deep
 links that open the Spotify app directly. Pages:
 
 - `/` — one card per show: episode, "track 6 of 32", track title, time since
-  last heard, cover art, **Continue** (link) and **Play now** (API) buttons.
+  last heard, cover art, **Open Spotify** (link) and **Play now** (API) buttons.
 - `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
 - `/settings` — Spotify connect/disconnect, show rules editor (plain form,
   server-side preview of which albums the rule matches), collector status

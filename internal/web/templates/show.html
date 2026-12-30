@@ -24,19 +24,19 @@
         <p class="status muted">Finished · last heard {{timeago .LastPlayedAt}}</p>
       {{else}}
         <p class="status">{{position .}}</p>
-        <p class="track" title="{{.LastArtists}} – {{.LastTrackName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
+        <p class="track">{{.LastArtists}} – {{.LastTrackName}}</p>
         <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
         <p class="meta">last heard {{timeago .LastPlayedAt}} · {{.PlayCount}} plays recorded</p>
       {{end}}
       <div class="actions">
         {{if .Unheard}}
-        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Play on Spotify")}}
+        {{template "spotifylink" (resumeURL .AlbumID "")}}
         {{template "playbtn" (playBtn .AlbumID "")}}
         {{else if not .Done}}
-        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
+        {{template "spotifylink" (resumeURL .AlbumID .LastTrackID)}}
         {{template "playbtn" (playBtn .AlbumID .LastTrackID)}}
         {{else}}
-        {{template "spotifylink" (spotifyLink (resumeURL .AlbumID "") "Open Spotify")}}
+        {{template "spotifylink" (resumeURL .AlbumID "")}}
         {{end}}
         <form method="post" action="/shows/{{.ShowID}}/episodes/{{.AlbumID}}/done" class="inline">
           <input type="hidden" name="back" value="/shows/{{.ShowID}}">

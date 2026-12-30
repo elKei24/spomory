@@ -7,8 +7,9 @@
   your shows and tells you, per show, which episode and which track you are on, with a link that
   continues right there.</p>
   <a role="button" class="primary" href="/auth/login">Connect Spotify</a>
-  <p class="meta" style="margin-top:.75rem">Asks Spotify for permission to read your recently played tracks and playback state and to start playback.</p>
-  <details class="privacy" id="privacy">
+  <p class="meta" style="margin-top:.75rem">Asks Spotify for permission to read your recently played tracks and playback state and to start playback.
+  By connecting, you agree to the <a href="#terms">terms of use</a> and confirm that you have read <a href="#privacy">what spomory stores</a>.</p>
+  <details class="privacy" id="privacy" open>
     <summary>What spomory stores, and where</summary>
     <ul>
       <li><strong>Where:</strong> only in a database on the server that runs this instance. Nothing is sent anywhere but Spotify, and spomory sends Spotify only the requests needed to read your history and control playback.</li>
@@ -16,9 +17,20 @@
       <li><strong>Listening history:</strong> for each play Spotify reports while you are connected: time, track, artists, album and track number. This is what makes resuming possible; Spotify itself keeps only your last 50 plays. Plays that match none of your shows for 90 days are deleted.</li>
       <li><strong>Catalogue data:</strong> the name, artists, release date, track count and cover image address of the albums involved, cached so pages load without asking Spotify every time, and deleted when no play or show needs them any more.</li>
       <li><strong>Your show rules</strong> and which episodes you marked done or skipped.</li>
-      <li><strong>Cookies:</strong> one signed session cookie that keeps you signed in. Cover images are loaded from Spotify's servers by your browser.</li>
+      <li><strong>Cookies:</strong> one signed session cookie that keeps you signed in. You can delete or block it in your browser, but you cannot sign in without it. Cover images are loaded from Spotify's servers by your browser.</li>
       <li><strong>Retention and deletion:</strong> everything else is kept while your account is connected. <em>Disconnect &amp; delete data</em> in the settings removes everything about you immediately.</li>
       <li><strong>Contact:</strong> whoever runs this instance; the source is at <a href="https://github.com/elKei24/spomory">github.com/elKei24/spomory</a>.</li>
+    </ul>
+  </details>
+  <details class="privacy" id="terms" open>
+    <summary>Terms of use</summary>
+    <p>These terms are between you and whoever runs this instance.</p>
+    <ul>
+      <li><strong>No warranty:</strong> spomory is provided as is. No warranty or representation is made on behalf of Spotify, and all implied warranties concerning the Spotify Platform, Spotify Service and Spotify Content are disclaimed, including merchantability, fitness for a particular purpose and non-infringement.</li>
+      <li><strong>No modification:</strong> you may not modify the Spotify Platform, Spotify Service or Spotify Content, or create derivative works based on them.</li>
+      <li><strong>No reverse engineering:</strong> you may not decompile, reverse-engineer, disassemble or otherwise reduce the Spotify Platform, Spotify Service or Spotify Content to source code or another human-readable form, to the extent the law allows this restriction.</li>
+      <li><strong>Responsibility:</strong> whoever runs this instance is solely responsible for it. Third parties, including Spotify, have no liability for it.</li>
+      <li><strong>Spotify's rights:</strong> Spotify is a third-party beneficiary of these terms and may enforce them directly.</li>
     </ul>
   </details>
 </section>
