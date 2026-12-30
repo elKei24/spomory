@@ -4,6 +4,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -151,6 +152,16 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
+// asset returns the URL of a static file with a hash of its content, so that
+// browsers fetch a changed file at once instead of after max-age.
+func asset(name string) (string, error) {
+	b, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("/static/%s?v=%.6x", name, sha256.Sum256(b)), nil
+}
+
 func cacheControl(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -192,6 +203,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 
 func (s *Server) funcs() template.FuncMap {
 	return template.FuncMap{
+		"asset":     asset,
 		"timeago":   timeAgo,
 		"heard":     s.heard,
 		"duration":  duration,
