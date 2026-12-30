@@ -9,6 +9,12 @@
   "lockFileMaintenance": { "enabled": true, "automerge": true },
   "packageRules": [
     {
+      "description": "compose.yaml is an example for users and must keep pulling the floating tag of this project's own image, so it is never pinned to a digest.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/elkei24/spomory"],
+      "enabled": false
+    },
+    {
       "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
       "groupName": "non-major dependencies",
       "automerge": true
