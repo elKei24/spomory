@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,26 @@ func TestStaticStaysCacheable(t *testing.T) {
 	}
 	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("static lacks nosniff")
+	}
+}
+
+// Pages must link the stylesheet and script by content hash: under a fixed URL
+// browsers would keep the old ones for a day after an update.
+func TestPagesLinkVersionedAssets(t *testing.T) {
+	s := newBareServer(t, "https://spomory.example")
+	page := httptest.NewRecorder()
+	s.Handler().ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	for _, name := range []string{"app.css", "app.js"} {
+		url := regexp.MustCompile(`"(/static/` + regexp.QuoteMeta(name) + `\?v=[0-9a-f]{12})"`).FindStringSubmatch(page.Body.String())
+		if url == nil {
+			t.Errorf("page lacks a versioned link to %s", name)
+			continue
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", url[1], nil))
+		if rec.Code != 200 {
+			t.Errorf("GET %s = %d", url[1], rec.Code)
+		}
 	}
 }
 

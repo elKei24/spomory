@@ -68,4 +68,44 @@
     const form = e.target.closest('form[data-confirm]');
     if (form && !confirm(form.dataset.confirm)) e.preventDefault();
   });
+
+  // Coming back to the app after a while: reload, so that the page shows the
+  // current progress. Only signed-in pages have anything to refresh.
+  const STALE_AFTER = 60 * 1000;
+  let hiddenAt = null;
+  let stale = false;
+  let retry;
+
+  // A reload must not throw away typed input or close the device picker.
+  function busy() {
+    return dialog.open || document.querySelector('[aria-busy=true]') !== null ||
+      [...document.querySelectorAll('input:not([type=hidden])')].some((i) => i.value !== i.defaultValue);
+  }
+
+  // A phone that just woke up may not be online yet. Reloading then would
+  // replace the page with a browser error, so ask the server first.
+  async function refresh() {
+    clearTimeout(retry);
+    if (!stale || document.hidden || busy()) return;
+    let ok = false;
+    try { ok = (await fetch('/healthz', { cache: 'no-store' })).ok; } catch (_) {}
+    if (document.hidden || busy()) return;
+    if (ok) {
+      location.reload();
+    } else {
+      clearTimeout(retry);
+      retry = setTimeout(refresh, 5000);
+    }
+  }
+
+  if (document.body.classList.contains('has-tabs')) {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt >= STALE_AFTER) stale = true;
+      refresh();
+    });
+  }
 })();
