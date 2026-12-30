@@ -34,32 +34,32 @@ func TestWarnings(t *testing.T) {
 	}
 }
 
-func TestPollIntervals(t *testing.T) {
+func TestDurations(t *testing.T) {
 	t.Setenv("SPOTIFY_CLIENT_ID", "cid")
 	t.Setenv("BASE_URL", "http://127.0.0.1:8080")
 	t.Setenv("ENCRYPTION_KEY", strings.Repeat("ab", 32))
 	for _, tc := range []struct {
-		poll, active         string
-		wantPoll, wantActive time.Duration
-		wantErr              string // empty = valid
+		name string
+		def  time.Duration
+		get  func(Config) time.Duration
 	}{
-		{"", "", 15 * time.Minute, 3 * time.Minute, ""},
-		{"30m", "90s", 30 * time.Minute, 90 * time.Second, ""},
-		{"10s", "", 0, 0, "POLL_INTERVAL must"},
-		{"", "10s", 0, 0, "ACTIVE_POLL_INTERVAL must"},
-		{"", "often", 0, 0, "ACTIVE_POLL_INTERVAL must"},
+		{"POLL_INTERVAL", 15 * time.Minute, func(c Config) time.Duration { return c.PollInterval }},
+		{"ACTIVE_POLL_INTERVAL", 3 * time.Minute, func(c Config) time.Duration { return c.ActivePollInterval }},
+		{"LISTENING_TIMEOUT", 15 * time.Minute, func(c Config) time.Duration { return c.ListeningTimeout }},
 	} {
-		t.Setenv("POLL_INTERVAL", tc.poll)
-		t.Setenv("ACTIVE_POLL_INTERVAL", tc.active)
-		c, err := Load()
-		if tc.wantErr != "" {
-			if err == nil || !strings.HasPrefix(err.Error(), tc.wantErr) {
-				t.Errorf("%q/%q: err = %v, want %q", tc.poll, tc.active, err, tc.wantErr)
+		t.Run(tc.name, func(t *testing.T) {
+			for v, want := range map[string]time.Duration{"": tc.def, "90s": 90 * time.Second, "1h": time.Hour} {
+				t.Setenv(tc.name, v)
+				if c, err := Load(); err != nil || tc.get(c) != want {
+					t.Errorf("%q: got %v, err %v, want %v", v, tc.get(c), err, want)
+				}
 			}
-			continue
-		}
-		if err != nil || c.PollInterval != tc.wantPoll || c.ActivePollInterval != tc.wantActive {
-			t.Errorf("%q/%q: got %v/%v, err %v", tc.poll, tc.active, c.PollInterval, c.ActivePollInterval, err)
-		}
+			for _, v := range []string{"10s", "often"} {
+				t.Setenv(tc.name, v)
+				if _, err := Load(); err == nil || !strings.HasPrefix(err.Error(), tc.name+" must") {
+					t.Errorf("%q: err = %v", v, err)
+				}
+			}
+		})
 	}
 }

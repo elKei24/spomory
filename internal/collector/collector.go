@@ -45,6 +45,9 @@ type Collector struct {
 	// is listening is. Active has no effect unless it is shorter.
 	Interval time.Duration
 	Active   time.Duration
+	// ListeningTimeout is how long after the newest play a user still counts
+	// as listening.
+	ListeningTimeout time.Duration
 
 	mu     sync.Mutex
 	status map[string]*Status
@@ -54,8 +57,8 @@ type Collector struct {
 }
 
 // New creates a collector.
-func New(a *app.App, interval, active time.Duration) *Collector {
-	return &Collector{App: a, Interval: interval, Active: active, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
+func New(a *app.App, interval, active, listeningTimeout time.Duration) *Collector {
+	return &Collector{App: a, Interval: interval, Active: active, ListeningTimeout: listeningTimeout, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
 }
 
 // ActiveInterval is how often users are polled while they are listening.
@@ -64,11 +67,11 @@ func (c *Collector) ActiveInterval() time.Duration {
 }
 
 // Listening reports whether a user whose newest play happened at lastPlay is
-// presumably still listening: the play is more recent than one Interval.
+// presumably still listening: the play is within the ListeningTimeout.
 // Spotify reports a track only once it has been played, so the newest play is
 // always some minutes old while music runs.
 func (c *Collector) Listening(lastPlay time.Time) bool {
-	return !lastPlay.IsZero() && time.Since(lastPlay) < c.Interval
+	return !lastPlay.IsZero() && time.Since(lastPlay) < c.ListeningTimeout
 }
 
 // Run polls every user each Interval, or each ActiveInterval while the user

@@ -38,7 +38,7 @@ func newTestServer(t *testing.T) (*spotifytest.Fake, *httptest.Server) {
 	sp := spotify.New("cid", "", "")
 	sp.AccountsURL, sp.APIURL = fakeSrv.URL, fakeSrv.URL+"/v1"
 	a := app.New(st, sp, box, log)
-	col := collector.New(a, time.Hour, 3*time.Minute)
+	col := collector.New(a, time.Hour, 3*time.Minute, 15*time.Minute)
 	// BaseURL is only known after the test server starts; build then wire.
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Start()
@@ -179,6 +179,11 @@ func TestFullFlow(t *testing.T) {
 
 	// Settings renders.
 	body = get(t, client, srv.URL+"/settings", 200)
+	for _, want := range []string{"checked every 1h, and every 3min while you are listening", "repeated every 6h<"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("settings page lacks %q:\n%s", want, body)
+		}
+	}
 	if !strings.Contains(body, "Matches 3 albums") {
 		t.Errorf("settings page lacks match count:\n%s", body)
 	}
@@ -364,7 +369,7 @@ func TestPlayingNow(t *testing.T) {
 }
 
 func TestHeard(t *testing.T) {
-	s := &Server{Collector: collector.New(nil, 15*time.Minute, 3*time.Minute)}
+	s := &Server{Collector: collector.New(nil, time.Hour, 3*time.Minute, 15*time.Minute)}
 	now := time.Now()
 	recent, old := now.Add(-4*time.Minute), now.Add(-20*time.Minute)
 	for _, tc := range []struct {
@@ -377,6 +382,21 @@ func TestHeard(t *testing.T) {
 	} {
 		if got := s.heard(tc.lastPlay, tc.t); got != tc.want {
 			t.Errorf("heard(%v, %v) = %q, want %q", tc.lastPlay, tc.t, got, tc.want)
+		}
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0:                       "0s",
+		90 * time.Second:        "1min 30s",
+		15 * time.Minute:        "15min",
+		90 * time.Minute:        "1h 30min",
+		6 * time.Hour:           "6h",
+		time.Hour + time.Second: "1h 1s",
+	} {
+		if got := duration(d); got != want {
+			t.Errorf("duration(%v) = %q, want %q", d, got, want)
 		}
 	}
 }

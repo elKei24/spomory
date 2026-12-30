@@ -30,11 +30,13 @@ type Config struct {
 	// EncryptionKey (32 bytes) encrypts Spotify tokens at rest and signs cookies.
 	EncryptionKey []byte
 	// PollInterval is how often the recently-played history is fetched per user.
-	// A user whose newest play is more recent than that counts as listening.
 	PollInterval time.Duration
 	// ActivePollInterval replaces PollInterval for users who are listening,
 	// if it is shorter.
 	ActivePollInterval time.Duration
+	// ListeningTimeout is how long after their newest play users still count
+	// as listening.
+	ListeningTimeout time.Duration
 	// SpotifyAccountsURL and SpotifyAPIURL override Spotify's endpoints, for
 	// development against a fake server (see cmd/fakespotify). Empty = real.
 	SpotifyAccountsURL string
@@ -51,6 +53,7 @@ func Load() (Config, error) {
 		DataDir:             envOr("DATA_DIR", "./data"),
 		PollInterval:        15 * time.Minute,
 		ActivePollInterval:  3 * time.Minute,
+		ListeningTimeout:    15 * time.Minute,
 		SpotifyAccountsURL:  os.Getenv("SPOTIFY_ACCOUNTS_URL"),
 		SpotifyAPIURL:       os.Getenv("SPOTIFY_API_URL"),
 	}
@@ -73,7 +76,11 @@ func Load() (Config, error) {
 		}
 		c.EncryptionKey = key
 	}
-	for name, dst := range map[string]*time.Duration{"POLL_INTERVAL": &c.PollInterval, "ACTIVE_POLL_INTERVAL": &c.ActivePollInterval} {
+	for name, dst := range map[string]*time.Duration{
+		"POLL_INTERVAL":        &c.PollInterval,
+		"ACTIVE_POLL_INTERVAL": &c.ActivePollInterval,
+		"LISTENING_TIMEOUT":    &c.ListeningTimeout,
+	} {
 		if v := os.Getenv(name); v != "" {
 			d, err := time.ParseDuration(v)
 			if err != nil || d < time.Minute {

@@ -194,6 +194,7 @@ func (s *Server) funcs() template.FuncMap {
 	return template.FuncMap{
 		"timeago":   timeAgo,
 		"heard":     s.heard,
+		"duration":  duration,
 		"resumeURL": spotify.AlbumURL,
 		"position":  position,
 		"percent": func(p store.EpisodeProgress) int {
@@ -293,6 +294,25 @@ func (s *Server) heard(lastPlay, t time.Time) string {
 		return "playing now"
 	}
 	return "last heard " + timeAgo(t)
+}
+
+// duration formats an interval without zero units, e.g. "15min" or "1h 30min".
+func duration(d time.Duration) string {
+	d = d.Round(time.Second)
+	var parts []string
+	for _, u := range []struct {
+		size time.Duration
+		name string
+	}{{time.Hour, "h"}, {time.Minute, "min"}, {time.Second, "s"}} {
+		if n := d / u.size; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d%s", n, u.name))
+			d -= n * u.size
+		}
+	}
+	if len(parts) == 0 {
+		return "0s"
+	}
+	return strings.Join(parts, " ")
 }
 
 func plural(n int, unit string) string {

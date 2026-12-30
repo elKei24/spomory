@@ -34,7 +34,7 @@ func setup(t *testing.T) (*spotifytest.Fake, *app.App, *Collector, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fake, a, New(a, time.Hour, 3*time.Minute), u.ID
+	return fake, a, New(a, time.Hour, 3*time.Minute, 15*time.Minute), u.ID
 }
 
 func TestPollStoresPlaysAndProgress(t *testing.T) {
@@ -250,7 +250,7 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 	}
 	expect("never polled", true)
 
-	fake.Listen("x", 1, 1, time.Now().Add(-2*c.Interval))
+	fake.Listen("x", 1, 1, time.Now().Add(-2*c.ListeningTimeout))
 	if err := c.PollUser(ctx, uid); err != nil {
 		t.Fatal(err)
 	}
@@ -275,14 +275,13 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 		t.Errorf("plays = %d, want 2: polled a user who was not due", n)
 	}
 
-	// The listening window follows Interval.
 	recent := time.Now().Add(-20 * time.Minute)
-	if !c.Listening(recent) {
-		t.Error("a play 20 minutes ago should count as listening with an interval of 1h")
-	}
-	c.Interval = 15 * time.Minute
 	if c.Listening(recent) {
-		t.Error("a play 20 minutes ago should not count as listening with an interval of 15m")
+		t.Error("a play 20 minutes ago should not count as listening with a timeout of 15m")
+	}
+	c.ListeningTimeout = 30 * time.Minute
+	if !c.Listening(recent) {
+		t.Error("a play 20 minutes ago should count as listening with a timeout of 30m")
 	}
 	c.Interval = time.Minute
 	if got := c.ActiveInterval(); got != time.Minute {

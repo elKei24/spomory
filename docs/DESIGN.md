@@ -152,13 +152,14 @@ headroom for short tracks and keeps the UI reasonably fresh at ~100 requests
 per day.
 
 **While listening.** A user whose newest play is more recent than
-`POLL_INTERVAL` (15 minutes) is presumably still listening and is polled every
+`LISTENING_TIMEOUT` (15 minutes) is presumably still listening and is polled every
 `ACTIVE_POLL_INTERVAL` (3 minutes, 20 requests per hour of listening) instead,
 so the resume point follows closely. Once the newest play is older, polling
 returns to the normal interval. The UI uses the same window: the album of the
 newest play is labelled "playing now" instead of "last heard 4 minutes ago".
 This is a guess from the history, not the player state, so the label can
-outlast the music by up to `POLL_INTERVAL`.
+outlast the music by up to `LISTENING_TIMEOUT`. The timeout is a setting of its
+own because it depends on the length of tracks, not on how often we poll.
 
 **Token handling.** Authorization Code flow with PKCE. Refresh tokens rotate
 on every refresh, so the new one is persisted immediately. Tokens are

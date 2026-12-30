@@ -37,12 +37,12 @@
 
 <h2 class="section-title">Collector</h2>
 <div class="panel">
-  <p>Spotify is checked every {{.Interval}}{{if lt .ActiveInterval .Interval}}, and every {{.ActiveInterval}} while you are listening{{end}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
+  <p>Spotify is checked every {{duration .Interval}}{{if lt .ActiveInterval .Interval}}, and every {{duration .ActiveInterval}} while you are listening{{end}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
   <ul class="plain muted">
     <li>Last check: {{timeago .Status.LastPoll}}{{if .Status.LastError}} · <span class="warn">failed: {{.Status.LastError}}</span>{{end}}</li>
     <li>Last success: {{timeago .Status.LastSuccess}} ({{.Status.NewPlays}} new plays)</li>
     {{if .Status.PausedUntil.After now}}<li class="warn">Paused by Spotify rate limit until {{date .Status.PausedUntil}}</li>{{end}}
-    <li>New episodes last looked up: {{timeago .Status.LastDiscovery}} ({{.Status.NewEpisodes}} found){{if .Status.LastDiscoveryError}} · <span class="warn">failed: {{.Status.LastDiscoveryError}}</span>{{end}}; repeated every {{.DiscoveryInterval}}</li>
+    <li>New episodes last looked up: {{timeago .Status.LastDiscovery}} ({{.Status.NewEpisodes}} found){{if .Status.LastDiscoveryError}} · <span class="warn">failed: {{.Status.LastDiscoveryError}}</span>{{end}}; repeated every {{duration .DiscoveryInterval}}</li>
   </ul>
   <div class="actions">
     <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/settings"><button class="ghost">Check Spotify now</button></form>

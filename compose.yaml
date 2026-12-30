@@ -34,6 +34,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}  # openssl rand -hex 32
       POLL_INTERVAL: ${POLL_INTERVAL:-15m}
       ACTIVE_POLL_INTERVAL: ${ACTIVE_POLL_INTERVAL:-3m}  # while listening
+      LISTENING_TIMEOUT: ${LISTENING_TIMEOUT:-15m}  # listening ends this long after the newest play
     volumes:
       - spomory-data:/data
 
