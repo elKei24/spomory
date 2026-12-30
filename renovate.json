@@ -7,7 +7,7 @@
   "prConcurrentLimit": 0,
   "postUpdateOptions": ["gomodTidy"],
   "description": "constraints.npm: npm 12 refuses registry packages with bundleDependencies (npm itself, pulled in by @semantic-release/npm) because its allow-remote default became none (npm/cli#9800), which broke lock file maintenance; drop the pin once npm 12 is fixed.",
-  "constraints": { "npm": "^11" },
+  "constraints": { "npm": "^12.0.0" },
   "lockFileMaintenance": { "enabled": true, "automerge": true },
   "packageRules": [
     {
