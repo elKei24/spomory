@@ -178,6 +178,41 @@ func TestFullFlow(t *testing.T) {
 	}
 }
 
+func TestShowPageListsOlderEpisodesWithoutNewBadge(t *testing.T) {
+	fake, srv := newTestServer(t)
+	fake.AddAlbum(spotifytest.Album{ID: "asot1240", Name: "ASOT 1240", Artists: []string{"Armin van Buuren"}, TotalTracks: 30, ReleaseDate: "2026-10-01"})
+	client := newClient()
+	login(t, client, srv)
+	resp, err := client.PostForm(srv.URL+"/shows", url.Values{"name": {"ASOT"}, "title_pattern": {`^ASOT\s*(?P<episode>\d+)`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	rows := map[string]string{}
+	for _, row := range strings.Split(string(b), "<article")[1:] {
+		for _, ep := range []string{"1240", "1250", "1252"} {
+			if strings.Contains(row, "<h3>Episode "+ep) {
+				rows[ep] = row
+			}
+		}
+	}
+	const badge, skip, markDone = `class="badge">New<`, ">Skip<", ">Mark done<"
+	if r := rows["1240"]; !strings.Contains(r, "Not started") || strings.Contains(r, badge) || strings.Contains(r, skip) || strings.Contains(r, markDone) {
+		t.Errorf("older episode row:\n%s", r)
+	}
+	if r := rows["1252"]; !strings.Contains(r, badge) || !strings.Contains(r, skip) {
+		t.Errorf("new episode row:\n%s", r)
+	}
+	if r := rows["1250"]; !strings.Contains(r, markDone) {
+		t.Errorf("started episode row:\n%s", r)
+	}
+	if !strings.Contains(string(b), "2 new") {
+		t.Errorf("show page counts older episodes as new:\n%s", b)
+	}
+}
+
 func get(t *testing.T, c *http.Client, url string, want int) string {
 	t.Helper()
 	resp, err := c.Get(url)

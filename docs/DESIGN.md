@@ -120,6 +120,9 @@ that are all known. Discovery runs after a poll every 6 hours, right after a
 show rule is created or edited, and on demand from the settings page. An
 episode with no plays is shown as **New** with its release date and track
 count; it can be skipped (manual done), which hides it from the new list.
+Episodes with a lower number than the episode heard first (by `played_at`) are
+not new: they appear only on the show page, as "Not started". If a show has no
+plays, all its episodes are new.
 
 ## 4. Architecture
 
