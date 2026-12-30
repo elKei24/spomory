@@ -4,6 +4,8 @@ A memory for the radio shows you follow on Spotify: spomory remembers how far
 you got in each episode (ASOT, FSOE, ABGT, …) and lets you continue exactly
 there.
 
+Demo instance: [spomory.elkei.de](https://spomory.elkei.de)
+
 spomory is an independent project and is not affiliated with, endorsed or
 sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
 
