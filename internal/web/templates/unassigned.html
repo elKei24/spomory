@@ -2,7 +2,7 @@
 {{with .Data}}
 <div class="page-head">
   <h1>Unassigned albums</h1>
-  <p>Albums from your history that no show rule matches. Turn one into a show and every past and future episode is tracked.</p>
+  <p>Albums from your history that no show rule matches. Turn one into a show and its episodes are tracked. Plays that match no show for 90 days are deleted.</p>
 </div>
 {{if not .Likely}}{{if not .Other}}<div class="panel">Nothing here yet. Listen to something, then <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/unassigned"><button class="link">check Spotify now</button></form>.</div>{{end}}{{end}}
 {{if .Likely}}<h2 class="section-title">Looks like episodes</h2>{{template "albumlist" .Likely}}{{end}}

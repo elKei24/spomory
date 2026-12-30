@@ -207,3 +207,67 @@ func TestPing(t *testing.T) {
 		t.Fatal("Ping on closed store succeeded")
 	}
 }
+
+func TestCleanup(t *testing.T) {
+	s, ctx, uid := openTest(t)
+	const day = 24 * time.Hour
+	const keep = 90 * day
+	now := time.Now()
+	for _, id := range []string{"show", "other", "unheard", "orphan"} {
+		if err := s.UpsertAlbum(ctx, Album{ID: id, Name: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	showID, err := s.CreateShow(ctx, Show{UserID: uid, Name: "S", TitlePattern: `S (\d+)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assign := func(albums ...string) {
+		t.Helper()
+		var eps []Episode
+		for i, a := range albums {
+			eps = append(eps, Episode{ShowID: showID, AlbumID: a, EpisodeNumber: i + 1})
+		}
+		if err := s.ReplaceEpisodes(ctx, uid, eps); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assign("show", "unheard")
+	if _, err := s.InsertPlays(ctx, []Play{
+		{UserID: uid, AlbumID: "show", TrackID: "a", PlayedAt: now.Add(-400 * day)},
+		{UserID: uid, AlbumID: "other", TrackID: "b", PlayedAt: now.Add(-400 * day)},
+		{UserID: uid, AlbumID: "other", TrackID: "c", PlayedAt: now.Add(80 * day)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string, at time.Time, wantPlays, wantAlbums int64) {
+		t.Helper()
+		plays, albums, err := s.Cleanup(ctx, at, keep)
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if plays != wantPlays || albums != wantAlbums {
+			t.Errorf("%s: deleted %d plays, %d albums; want %d, %d", step, plays, albums, wantPlays, wantAlbums)
+		}
+	}
+	check("fresh albums and first sighting are spared", now, 0, 0)
+	check("album without play or episode", now.Add(2*day), 0, 1)
+	check("just before the end", now.Add(89*day), 0, 0)
+	check("old unassigned play only", now.Add(91*day), 1, 0)
+
+	// A rule that stops matching for a while must not cost the history.
+	assign("unheard")
+	check("show play newly unassigned", now.Add(92*day), 0, 0)
+	assign("show", "unheard")
+	check("rule fixed", now.Add(93*day), 0, 0)
+	assign("unheard")
+	check("unassigned again, period restarts", now.Add(100*day), 0, 0)
+	check("still within the new period", now.Add(185*day), 1, 1) // the recent play of "other" is due
+	check("period over", now.Add(191*day), 1, 1)
+
+	// Without the user nothing refers to the last album.
+	if err := s.DeleteUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	check("after disconnect", now.Add(192*day), 0, 1)
+}

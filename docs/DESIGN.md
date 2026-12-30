@@ -19,7 +19,7 @@ and that list only holds the last 50 tracks.
 spomory should:
 
 1. Connect to your Spotify account once.
-2. Keep its own, unlimited listening history for the shows you care about.
+2. Keep its own, long-term listening history for the shows you care about.
 3. Answer, per show: *which episode are you on, which track, when did you
    last listen* — e.g. "ASOT 1250 · track 6 of 32 · 2 days ago".
 4. Offer a link / button that continues playback right there.
@@ -60,7 +60,8 @@ Platform constraints that shape the design:
 Show      a recurring radio show you follow            (ASOT, FSOE, ABGT)
 Episode   one Spotify album that belongs to a Show,    (ASOT 1250 → album 3f…)
           with a parsed episode number
-Play      one entry from recently-played, stored forever
+Play      one entry from recently-played, kept while its
+          album matches a show, otherwise 90 days
 Progress  derived, per Episode: last track, furthest track, done?, last_heard
 ```
 
@@ -87,7 +88,7 @@ The UI also lists **unassigned albums** from your history that look like
 episodes (≥ 15 tracks, a number in the title) so a rule can be created from a
 real example in one click. Matching runs against the cached album title and
 artists, never against Spotify live, so rules can be edited and re-applied to
-the whole history at any time.
+the whole stored history at any time.
 
 ### Progress derivation
 
@@ -144,8 +145,8 @@ Items are upserted into `plays` with a unique key `(user, played_at, track_id)`.
 If the call returns 50 items *and* the oldest one is not the one directly
 after our cursor, we may have missed plays: a `gap` row is recorded and shown
 in the UI ("history may be incomplete between 14:10 and 16:40"). Every album
-id not yet in `albums` triggers one `GET /albums/{id}` (cached forever, with
-periodic refresh for `total_tracks`). Why 15 minutes: 50 tracks of 3–5 min is
+id not yet in `albums` triggers one `GET /albums/{id}` (cached while a
+play or an episode refers to it). Why 15 minutes: 50 tracks of 3–5 min is
 2.5–4 hours of listening, so even 60 minutes would be safe; 15 minutes gives
 headroom for short tracks and keeps the UI reasonably fresh at ~100 requests
 per day.
@@ -213,10 +214,20 @@ episodes  (album_id, show_id, episode_number, manual_done, PRIMARY KEY(album_id,
           -- derived cache, rebuilt when rules change
 
 gaps      (id, user_id, from_ts, to_ts, noticed_at)
+
+unassigned (user_id, album_id, since, PRIMARY KEY(user_id, album_id))
+          -- played albums without a show, for the retention below
 ```
 
 Progress is computed by a query over `plays` joined to `episodes`, memoised in
 the application layer; it is not stored.
+
+**Retention.** Spotify's Developer Terms forbid storing its content
+indefinitely, so a daily cleanup deletes what no show needs: plays older than
+90 days whose album has matched no show for 90 days, and albums without plays
+and episodes. The second 90 days count from the first cleanup that sees the
+album without a show. A mistake in a rule or a deleted show can therefore be
+corrected before its history is lost.
 
 ## 6. Tech stack
 

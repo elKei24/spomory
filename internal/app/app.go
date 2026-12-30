@@ -25,6 +25,10 @@ type App struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+
+	// episodesMu keeps Cleanup from deleting an album that RebuildEpisodes
+	// has read and is about to match to a show.
+	episodesMu sync.Mutex
 }
 
 // New creates an App.
@@ -117,6 +121,8 @@ func (a *App) Rules(ctx context.Context, userID string) ([]shows.Rule, error) {
 // RebuildEpisodes re-matches every cached album (played or discovered)
 // against the user's rules.
 func (a *App) RebuildEpisodes(ctx context.Context, userID string) error {
+	a.episodesMu.Lock()
+	defer a.episodesMu.Unlock()
 	rules, err := a.Rules(ctx, userID)
 	if err != nil {
 		return err
@@ -126,6 +132,24 @@ func (a *App) RebuildEpisodes(ctx context.Context, userID string) error {
 		return err
 	}
 	return a.Store.ReplaceEpisodes(ctx, userID, shows.Assign(userID, rules, albums))
+}
+
+// UnassignedRetention is how long plays that match no show are kept. The
+// privacy notice, the unassigned page and the README state this period.
+const UnassignedRetention = 90 * 24 * time.Hour
+
+// Cleanup deletes the plays and albums that are no longer needed.
+func (a *App) Cleanup(ctx context.Context) error {
+	a.episodesMu.Lock()
+	defer a.episodesMu.Unlock()
+	plays, albums, err := a.Store.Cleanup(ctx, time.Now(), UnassignedRetention)
+	if err != nil {
+		return err
+	}
+	if plays > 0 || albums > 0 {
+		a.Log.Info("deleted old data", "plays", plays, "albums", albums)
+	}
+	return nil
 }
 
 // ShowSummary is one show's state for the overview.
