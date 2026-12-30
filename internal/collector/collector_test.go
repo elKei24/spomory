@@ -34,7 +34,7 @@ func setup(t *testing.T) (*spotifytest.Fake, *app.App, *Collector, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fake, a, New(a, time.Hour), u.ID
+	return fake, a, New(a, time.Hour, 3*time.Minute), u.ID
 }
 
 func TestPollStoresPlaysAndProgress(t *testing.T) {
@@ -250,11 +250,11 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 	}
 	expect("never polled", true)
 
-	fake.Listen("x", 1, 1, time.Now().Add(-2*app.ListeningWindow))
+	fake.Listen("x", 1, 1, time.Now().Add(-2*c.Interval))
 	if err := c.PollUser(ctx, uid); err != nil {
 		t.Fatal(err)
 	}
-	lastPoll(activeInterval)
+	lastPoll(c.Active)
 	expect("idle, short after a poll", false)
 	lastPoll(c.Interval)
 	expect("idle, after the normal interval", true)
@@ -265,7 +265,7 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 		t.Fatalf("NewPlays = %d, want 1", st.NewPlays)
 	}
 	expect("listening, right after a poll", false)
-	lastPoll(activeInterval)
+	lastPoll(c.Active)
 	expect("listening, after the active interval", true)
 
 	fake.Listen("x", 3, 3, time.Now())
@@ -275,6 +275,15 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 		t.Errorf("plays = %d, want 2: polled a user who was not due", n)
 	}
 
+	// The listening window follows Interval.
+	recent := time.Now().Add(-20 * time.Minute)
+	if !c.Listening(recent) {
+		t.Error("a play 20 minutes ago should count as listening with an interval of 1h")
+	}
+	c.Interval = 15 * time.Minute
+	if c.Listening(recent) {
+		t.Error("a play 20 minutes ago should not count as listening with an interval of 15m")
+	}
 	c.Interval = time.Minute
 	if got := c.ActiveInterval(); got != time.Minute {
 		t.Errorf("ActiveInterval = %v, must not exceed Interval", got)

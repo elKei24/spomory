@@ -38,7 +38,7 @@ func newTestServer(t *testing.T) (*spotifytest.Fake, *httptest.Server) {
 	sp := spotify.New("cid", "", "")
 	sp.AccountsURL, sp.APIURL = fakeSrv.URL, fakeSrv.URL+"/v1"
 	a := app.New(st, sp, box, log)
-	col := collector.New(a, time.Hour)
+	col := collector.New(a, time.Hour, 3*time.Minute)
 	// BaseURL is only known after the test server starts; build then wire.
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Start()
@@ -364,6 +364,7 @@ func TestPlayingNow(t *testing.T) {
 }
 
 func TestHeard(t *testing.T) {
+	s := &Server{Collector: collector.New(nil, 15*time.Minute, 3*time.Minute)}
 	now := time.Now()
 	recent, old := now.Add(-4*time.Minute), now.Add(-20*time.Minute)
 	for _, tc := range []struct {
@@ -374,7 +375,7 @@ func TestHeard(t *testing.T) {
 		{now, recent, "last heard 4 minutes ago"},
 		{old, old, "last heard 20 minutes ago"},
 	} {
-		if got := heard(tc.lastPlay, tc.t); got != tc.want {
+		if got := s.heard(tc.lastPlay, tc.t); got != tc.want {
 			t.Errorf("heard(%v, %v) = %q, want %q", tc.lastPlay, tc.t, got, tc.want)
 		}
 	}

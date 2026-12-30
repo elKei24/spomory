@@ -113,7 +113,7 @@ func run(log *slog.Logger) error {
 		sp.APIURL = cfg.SpotifyAPIURL
 	}
 	a := app.New(st, sp, box, log)
-	col := collector.New(a, cfg.PollInterval)
+	col := collector.New(a, cfg.PollInterval, cfg.ActivePollInterval)
 	srv, err := web.New(a, col, cfg.BaseURL, log)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func run(log *slog.Logger) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval)
+	log.Info("spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval, "active_poll_interval", cfg.ActivePollInterval)
 
 	select {
 	case err := <-errc:

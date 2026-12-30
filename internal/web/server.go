@@ -193,7 +193,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 func (s *Server) funcs() template.FuncMap {
 	return template.FuncMap{
 		"timeago":   timeAgo,
-		"heard":     heard,
+		"heard":     s.heard,
 		"resumeURL": spotify.AlbumURL,
 		"position":  position,
 		"percent": func(p store.EpisodeProgress) int {
@@ -288,8 +288,8 @@ func timeAgo(t time.Time) string {
 
 // heard says when an album was last heard. lastPlay is the user's newest play
 // of anything: only the album it belongs to can still be playing.
-func heard(lastPlay, t time.Time) string {
-	if !t.Before(lastPlay) && app.Listening(t) {
+func (s *Server) heard(lastPlay, t time.Time) string {
+	if !t.Before(lastPlay) && s.Collector.Listening(t) {
 		return "playing now"
 	}
 	return "last heard " + timeAgo(t)

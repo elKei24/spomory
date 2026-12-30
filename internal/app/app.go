@@ -16,17 +16,6 @@ import (
 	"github.com/elKei24/spomory/internal/store"
 )
 
-// ListeningWindow is how recent a user's newest play must be for the user to
-// count as listening right now. Spotify reports a track only once it has been
-// played, so the newest play is always some minutes old while music runs.
-const ListeningWindow = 15 * time.Minute
-
-// Listening reports whether a user whose newest play happened at lastPlay is
-// presumably still listening.
-func Listening(lastPlay time.Time) bool {
-	return !lastPlay.IsZero() && time.Since(lastPlay) < ListeningWindow
-}
-
 // App is the shared application core.
 type App struct {
 	Store   *store.Store

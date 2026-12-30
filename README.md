@@ -79,7 +79,8 @@ Add it to your phone's home screen: the page is an installable web app.
 | `ENCRYPTION_KEY` | required | 64 hex chars; encrypts tokens, signs cookies. |
 | `LISTEN_ADDR` | `:8080` | Bind address. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Holds `spomory.db`. |
-| `POLL_INTERVAL` | `15m` | How often Spotify's history is fetched. While you are listening, it is fetched every 3 minutes if this is longer. 50 tracks is roughly three hours of listening, so anything up to `1h` is safe. |
+| `POLL_INTERVAL` | `15m` | How often Spotify's history is fetched. You count as listening while your newest play is more recent than this. 50 tracks is roughly three hours of listening, so anything up to `1h` is safe. |
+| `ACTIVE_POLL_INTERVAL` | `3m` | How often the history is fetched while you are listening. No effect unless shorter than `POLL_INTERVAL`. |
 
 ## Monitoring
 
@@ -99,8 +100,9 @@ would not fix it.
 - Every poll calls Spotify's recently-played endpoint with a cursor and stores
   the new plays. If a poll returns a full window of 50, plays may have been
   missed; this is recorded and shown as a possible gap.
-- You count as listening while your newest play is less than 15 minutes old.
-  spomory then polls every 3 minutes, and shows that album as **playing now**.
+- You count as listening while your newest play is more recent than
+  `POLL_INTERVAL`. spomory then polls every `ACTIVE_POLL_INTERVAL` and shows
+  that album as **playing now**.
 - A **show** is a regular expression on the album title with a group
   `(?P<episode>\d+)`, optionally restricted to an artist. Rules can be edited
   at any time; episodes are re-derived from the stored history.

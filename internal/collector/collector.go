@@ -26,10 +26,6 @@ type Status struct {
 	NewEpisodes        int
 }
 
-// activeInterval is how often a user who is listening is polled, unless the
-// configured interval is shorter anyway.
-const activeInterval = 3 * time.Minute
-
 // tick is how often Run checks which users are due for a poll.
 const tick = time.Minute
 
@@ -44,8 +40,11 @@ const discoveryPages = 5
 
 // Collector runs the polling loop.
 type Collector struct {
-	App      *app.App
+	App *app.App
+	// Interval is how often every user is polled, Active how often a user who
+	// is listening is. Active has no effect unless it is shorter.
 	Interval time.Duration
+	Active   time.Duration
 
 	mu     sync.Mutex
 	status map[string]*Status
@@ -55,13 +54,21 @@ type Collector struct {
 }
 
 // New creates a collector.
-func New(a *app.App, interval time.Duration) *Collector {
-	return &Collector{App: a, Interval: interval, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
+func New(a *app.App, interval, active time.Duration) *Collector {
+	return &Collector{App: a, Interval: interval, Active: active, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
 }
 
 // ActiveInterval is how often users are polled while they are listening.
 func (c *Collector) ActiveInterval() time.Duration {
-	return min(c.Interval, activeInterval)
+	return min(c.Interval, c.Active)
+}
+
+// Listening reports whether a user whose newest play happened at lastPlay is
+// presumably still listening: the play is more recent than one Interval.
+// Spotify reports a track only once it has been played, so the newest play is
+// always some minutes old while music runs.
+func (c *Collector) Listening(lastPlay time.Time) bool {
+	return !lastPlay.IsZero() && time.Since(lastPlay) < c.Interval
 }
 
 // Run polls every user each Interval, or each ActiveInterval while the user
@@ -119,7 +126,7 @@ func (c *Collector) due(ctx context.Context, userID string) bool {
 	lastPlay, err := c.App.Store.LastPlay(ctx, userID)
 	if err != nil {
 		c.App.Log.Error("reading last play", "user", userID, "err", err)
-	} else if app.Listening(lastPlay) {
+	} else if c.Listening(lastPlay) {
 		interval = c.ActiveInterval()
 	}
 	return time.Since(c.Status(userID).LastPoll) >= interval-tick/2
