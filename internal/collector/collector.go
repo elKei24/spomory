@@ -29,6 +29,9 @@ type Status struct {
 // DiscoveryInterval is how often new episodes are looked up per user.
 const DiscoveryInterval = 6 * time.Hour
 
+// cleanupInterval is how often data that is no longer needed is deleted.
+const cleanupInterval = 24 * time.Hour
+
 // discoveryPages caps how far back the artist's releases are paged per run.
 const discoveryPages = 5
 
@@ -40,6 +43,8 @@ type Collector struct {
 	mu     sync.Mutex
 	status map[string]*Status
 	wake   chan struct{}
+
+	lastCleanup time.Time // only used by the Run goroutine
 }
 
 // New creates a collector.
@@ -107,6 +112,13 @@ func (c *Collector) pollAll(ctx context.Context) {
 		if err := c.PollUser(ctx, u.ID); err != nil {
 			c.App.Log.Warn("poll failed", "user", u.SpotifyUserID, "err", err)
 		}
+	}
+	if time.Since(c.lastCleanup) >= cleanupInterval {
+		if err := c.App.Cleanup(ctx); err != nil {
+			c.App.Log.Error("cleanup failed", "err", err)
+			return
+		}
+		c.lastCleanup = time.Now()
 	}
 }
 

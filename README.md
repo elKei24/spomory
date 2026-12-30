@@ -101,6 +101,9 @@ would not fix it.
 - A **show** is a regular expression on the album title with a group
   `(?P<episode>\d+)`, optionally restricted to an artist. Rules can be edited
   at any time; episodes are re-derived from the stored history.
+- Once a day, spomory deletes plays that are older than 90 days and whose album
+  has matched none of your shows for 90 days. It also deletes cached albums that
+  no play or show uses. Plays of your shows are kept until you disconnect.
 - Per episode, the **last played track** is the resume point and the furthest
   track decides whether the episode is finished (or you mark it done).
 - Every six hours, and whenever a show rule changes, spomory asks Spotify for

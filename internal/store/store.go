@@ -125,6 +125,12 @@ CREATE TABLE IF NOT EXISTS gaps (
   to_ts      INTEGER NOT NULL,
   noticed_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS unassigned (
+  user_id  TEXT    NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  album_id TEXT    NOT NULL,
+  since    INTEGER NOT NULL,
+  PRIMARY KEY (user_id, album_id)
+);
 `
 
 func (s *Store) migrate() error {
@@ -704,6 +710,56 @@ ORDER BY e.episode_number DESC, e.part`, userID, userID, showID)
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// --- retention -------------------------------------------------------------
+
+// albumGrace protects albums that were just cached but not yet matched to a
+// show, e.g. by a discovery that is still running.
+const albumGrace = 24 * time.Hour
+
+// Cleanup deletes plays older than keep whose album has matched no show of
+// the user for at least keep, and albums that no play or episode refers to.
+// The time without a show is tracked per album in the unassigned table, so
+// that a mistake in a show rule does not delete an old history at once.
+func (s *Store) Cleanup(ctx context.Context, now time.Time, keep time.Duration) (plays, albums int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+	exec := func(q string, args ...any) (int64, error) {
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	cutoff := now.Add(-keep).UnixMilli()
+	if _, err := exec(`
+DELETE FROM unassigned WHERE EXISTS (SELECT 1 FROM episodes e WHERE e.user_id = unassigned.user_id AND e.album_id = unassigned.album_id)
+  OR NOT EXISTS (SELECT 1 FROM plays p WHERE p.user_id = unassigned.user_id AND p.album_id = unassigned.album_id)`); err != nil {
+		return 0, 0, fmt.Errorf("updating unassigned albums: %w", err)
+	}
+	if _, err := exec(`
+INSERT OR IGNORE INTO unassigned (user_id, album_id, since)
+SELECT DISTINCT p.user_id, p.album_id, ? FROM plays p
+WHERE NOT EXISTS (SELECT 1 FROM episodes e WHERE e.user_id = p.user_id AND e.album_id = p.album_id)`, now.UnixMilli()); err != nil {
+		return 0, 0, fmt.Errorf("recording unassigned albums: %w", err)
+	}
+	plays, err = exec(`
+DELETE FROM plays WHERE played_at < ?
+  AND EXISTS (SELECT 1 FROM unassigned u WHERE u.user_id = plays.user_id AND u.album_id = plays.album_id AND u.since <= ?)`, cutoff, cutoff)
+	if err != nil {
+		return 0, 0, fmt.Errorf("deleting old plays: %w", err)
+	}
+	albums, err = exec(`
+DELETE FROM albums WHERE fetched_at < ?
+  AND id NOT IN (SELECT album_id FROM plays) AND id NOT IN (SELECT album_id FROM episodes)`, now.Add(-albumGrace).UnixMilli())
+	if err != nil {
+		return 0, 0, fmt.Errorf("deleting unused albums: %w", err)
+	}
+	return plays, albums, tx.Commit()
 }
 
 // --- gaps ------------------------------------------------------------------

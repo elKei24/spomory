@@ -206,3 +206,31 @@ func TestDiscoverFindsUnheardEpisodes(t *testing.T) {
 		t.Errorf("after skip: unheard=%d done=%d", len(ov[0].Unheard), ov[0].Done)
 	}
 }
+
+func TestRunCleansUpOncePerDay(t *testing.T) {
+	_, a, c, uid := setup(t)
+	ctx := context.Background()
+	if _, err := a.Store.InsertPlays(ctx, []store.Play{{UserID: uid, AlbumID: "old", TrackID: "t", PlayedAt: time.Now().Add(-2 * app.UnassignedRetention)}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Store.Cleanup(ctx, time.Now().Add(-app.UnassignedRetention-time.Hour), app.UnassignedRetention); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		n, err := a.Store.CountPlays(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	c.lastCleanup = time.Now()
+	c.pollAll(ctx)
+	if n := count(); n != 1 {
+		t.Fatalf("plays right after a cleanup = %d, want 1", n)
+	}
+	c.lastCleanup = time.Now().Add(-cleanupInterval)
+	c.pollAll(ctx)
+	if n := count(); n != 0 {
+		t.Errorf("plays after the daily cleanup = %d, want 0", n)
+	}
+}

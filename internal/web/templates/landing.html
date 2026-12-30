@@ -13,11 +13,11 @@
     <ul>
       <li><strong>Where:</strong> only in a database on the server that runs this instance. Nothing is sent anywhere but Spotify, and spomory sends Spotify only the requests needed to read your history and control playback.</li>
       <li><strong>Account:</strong> your Spotify user id and display name, and the access tokens Spotify issues, encrypted at rest.</li>
-      <li><strong>Listening history:</strong> for each play Spotify reports while you are connected: time, track, artists, album and track number. This is what makes resuming possible; Spotify itself keeps only your last 50 plays.</li>
-      <li><strong>Catalogue data:</strong> the name, artists, release date, track count and cover image address of the albums involved, cached so pages load without asking Spotify every time.</li>
+      <li><strong>Listening history:</strong> for each play Spotify reports while you are connected: time, track, artists, album and track number. This is what makes resuming possible; Spotify itself keeps only your last 50 plays. Plays that match none of your shows for 90 days are deleted.</li>
+      <li><strong>Catalogue data:</strong> the name, artists, release date, track count and cover image address of the albums involved, cached so pages load without asking Spotify every time, and deleted when no play or show needs them any more.</li>
       <li><strong>Your show rules</strong> and which episodes you marked done or skipped.</li>
       <li><strong>Cookies:</strong> one signed session cookie that keeps you signed in. Cover images are loaded from Spotify's servers by your browser.</li>
-      <li><strong>Retention and deletion:</strong> kept while your account is connected. <em>Disconnect &amp; delete data</em> in the settings removes everything about you immediately.</li>
+      <li><strong>Retention and deletion:</strong> everything else is kept while your account is connected. <em>Disconnect &amp; delete data</em> in the settings removes everything about you immediately.</li>
       <li><strong>Contact:</strong> whoever runs this instance; the source is at <a href="https://github.com/elKei24/spomory">github.com/elKei24/spomory</a>.</li>
     </ul>
   </details>
