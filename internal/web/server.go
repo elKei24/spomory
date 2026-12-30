@@ -167,6 +167,8 @@ type pageData struct {
 	Path    string
 	Data    any
 	Version string
+	// LastPlay is the time of the user's newest play of anything.
+	LastPlay time.Time
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, user *store.User, data any) {
@@ -176,6 +178,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		return
 	}
 	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Flash: s.takeFlash(w, r)}
+	if user != nil {
+		var err error
+		if pd.LastPlay, err = s.App.Store.LastPlay(r.Context(), user.ID); err != nil {
+			s.Log.Error("reading last play", "err", err)
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := t.ExecuteTemplate(w, "layout.html", pd); err != nil {
 		s.Log.Error("render", "template", name, "err", err)
@@ -185,6 +193,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 func (s *Server) funcs() template.FuncMap {
 	return template.FuncMap{
 		"timeago":   timeAgo,
+		"heard":     heard,
 		"resumeURL": spotify.AlbumURL,
 		"position":  position,
 		"percent": func(p store.EpisodeProgress) int {
@@ -218,6 +227,9 @@ func (s *Server) funcs() template.FuncMap {
 		"sub": func(a, b int) int { return a - b },
 		"playBtn": func(albumID, trackID string) map[string]string {
 			return map[string]string{"AlbumID": albumID, "TrackID": trackID}
+		},
+		"albumList": func(lastPlay time.Time, albums []store.PlayedAlbum) map[string]any {
+			return map[string]any{"LastPlay": lastPlay, "Albums": albums}
 		},
 		"initials": func(name string) string {
 			var b []rune
@@ -272,6 +284,15 @@ func timeAgo(t time.Time) string {
 	default:
 		return t.Local().Format("2 Jan 2006")
 	}
+}
+
+// heard says when an album was last heard. lastPlay is the user's newest play
+// of anything: only the album it belongs to can still be playing.
+func heard(lastPlay, t time.Time) string {
+	if !t.Before(lastPlay) && app.Listening(t) {
+		return "playing now"
+	}
+	return "last heard " + timeAgo(t)
 }
 
 func plural(n int, unit string) string {
@@ -623,6 +644,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, u *store.User)
 		"Albums":            len(albums),
 		"Gaps":              gaps,
 		"Interval":          s.Collector.Interval,
+		"ActiveInterval":    s.Collector.ActiveInterval(),
 		"DiscoveryInterval": collector.DiscoveryInterval,
 		"Redirect":          s.BaseURL + "/auth/callback",
 	})

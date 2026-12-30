@@ -224,13 +224,59 @@ func TestRunCleansUpOncePerDay(t *testing.T) {
 		return n
 	}
 	c.lastCleanup = time.Now()
-	c.pollAll(ctx)
+	c.pollUsers(ctx, true)
 	if n := count(); n != 1 {
 		t.Fatalf("plays right after a cleanup = %d, want 1", n)
 	}
 	c.lastCleanup = time.Now().Add(-cleanupInterval)
-	c.pollAll(ctx)
+	c.pollUsers(ctx, true)
 	if n := count(); n != 0 {
 		t.Errorf("plays after the daily cleanup = %d, want 0", n)
+	}
+}
+
+func TestPollsMoreOftenWhileListening(t *testing.T) {
+	fake, a, c, uid := setup(t) // Interval is one hour
+	ctx := context.Background()
+	fake.AddAlbum(spotifytest.Album{ID: "x", Name: "X", Artists: []string{"Y"}, TotalTracks: 100})
+	lastPoll := func(ago time.Duration) {
+		c.setStatus(uid, func(s *Status) { s.LastPoll = time.Now().Add(-ago) })
+	}
+	expect := func(what string, want bool) {
+		t.Helper()
+		if got := c.due(ctx, uid); got != want {
+			t.Errorf("%s: due = %v, want %v", what, got, want)
+		}
+	}
+	expect("never polled", true)
+
+	fake.Listen("x", 1, 1, time.Now().Add(-2*app.ListeningWindow))
+	if err := c.PollUser(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	lastPoll(activeInterval)
+	expect("idle, short after a poll", false)
+	lastPoll(c.Interval)
+	expect("idle, after the normal interval", true)
+
+	fake.Listen("x", 2, 2, time.Now().Add(-4*time.Minute))
+	c.pollUsers(ctx, false) // due, picks up the new play
+	if st := c.Status(uid); st.NewPlays != 1 {
+		t.Fatalf("NewPlays = %d, want 1", st.NewPlays)
+	}
+	expect("listening, right after a poll", false)
+	lastPoll(activeInterval)
+	expect("listening, after the active interval", true)
+
+	fake.Listen("x", 3, 3, time.Now())
+	lastPoll(time.Minute)
+	c.pollUsers(ctx, false) // not due
+	if n, _ := a.Store.CountPlays(ctx, uid); n != 2 {
+		t.Errorf("plays = %d, want 2: polled a user who was not due", n)
+	}
+
+	c.Interval = time.Minute
+	if got := c.ActiveInterval(); got != time.Minute {
+		t.Errorf("ActiveInterval = %v, must not exceed Interval", got)
 	}
 }

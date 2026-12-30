@@ -26,6 +26,13 @@ type Status struct {
 	NewEpisodes        int
 }
 
+// activeInterval is how often a user who is listening is polled, unless the
+// configured interval is shorter anyway.
+const activeInterval = 3 * time.Minute
+
+// tick is how often Run checks which users are due for a poll.
+const tick = time.Minute
+
 // DiscoveryInterval is how often new episodes are looked up per user.
 const DiscoveryInterval = 6 * time.Hour
 
@@ -52,20 +59,26 @@ func New(a *app.App, interval time.Duration) *Collector {
 	return &Collector{App: a, Interval: interval, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
 }
 
-// Run polls all users every Interval until ctx is cancelled. A call to
-// PollNow triggers an immediate round.
+// ActiveInterval is how often users are polled while they are listening.
+func (c *Collector) ActiveInterval() time.Duration {
+	return min(c.Interval, activeInterval)
+}
+
+// Run polls every user each Interval, or each ActiveInterval while the user
+// is listening, until ctx is cancelled. A call to PollNow triggers an
+// immediate round for all users.
 func (c *Collector) Run(ctx context.Context) {
-	t := time.NewTicker(c.Interval)
+	t := time.NewTicker(tick)
 	defer t.Stop()
-	c.pollAll(ctx)
+	c.pollUsers(ctx, true)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			c.pollAll(ctx)
+			c.pollUsers(ctx, false)
 		case <-c.wake:
-			c.pollAll(ctx)
+			c.pollUsers(ctx, true)
 		}
 	}
 }
@@ -99,7 +112,22 @@ func (c *Collector) setStatus(userID string, f func(*Status)) {
 	f(s)
 }
 
-func (c *Collector) pollAll(ctx context.Context) {
+// due reports whether the user's next poll should happen on this tick. It
+// rounds to the nearest tick, so that small delays do not skip one.
+func (c *Collector) due(ctx context.Context, userID string) bool {
+	interval := c.Interval
+	lastPlay, err := c.App.Store.LastPlay(ctx, userID)
+	if err != nil {
+		c.App.Log.Error("reading last play", "user", userID, "err", err)
+	} else if app.Listening(lastPlay) {
+		interval = c.ActiveInterval()
+	}
+	return time.Since(c.Status(userID).LastPoll) >= interval-tick/2
+}
+
+// pollUsers polls the users that are due, or all of them, and runs the daily
+// cleanup.
+func (c *Collector) pollUsers(ctx context.Context, all bool) {
 	users, err := c.App.Store.ListUsers(ctx)
 	if err != nil {
 		c.App.Log.Error("listing users", "err", err)
@@ -108,6 +136,9 @@ func (c *Collector) pollAll(ctx context.Context) {
 	for _, u := range users {
 		if ctx.Err() != nil {
 			return
+		}
+		if !all && !c.due(ctx, u.ID) {
+			continue
 		}
 		if err := c.PollUser(ctx, u.ID); err != nil {
 			c.App.Log.Warn("poll failed", "user", u.SpotifyUserID, "err", err)

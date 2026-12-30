@@ -336,3 +336,46 @@ func TestFailHidesDetails(t *testing.T) {
 		t.Errorf("fail: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestPlayingNow(t *testing.T) {
+	fake, srv := newTestServer(t)
+	now := time.Now()
+	fake.AddAlbum(spotifytest.Album{ID: "before", Name: "Before", Artists: []string{"A"}, TotalTracks: 10})
+	fake.AddAlbum(spotifytest.Album{ID: "current", Name: "Mix 7", Artists: []string{"A"}, TotalTracks: 30})
+	fake.Listen("before", 1, 1, now.Add(-8*time.Minute))
+	fake.Listen("current", 1, 1, now.Add(-4*time.Minute))
+	client := newClient()
+	login(t, client, srv)
+
+	body := get(t, client, srv.URL+"/unassigned", 200)
+	if strings.Count(body, "playing now") != 1 || !strings.Contains(body, "1 plays · playing now") || !strings.Contains(body, "last heard 8 minutes ago") {
+		t.Errorf("only the newest album should be playing now:\n%s", body)
+	}
+	resp, err := client.PostForm(srv.URL+"/shows", url.Values{"name": {"Mix"}, "title_pattern": {`^Mix (?P<episode>\d+)`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	for _, page := range []string{srv.URL + "/", resp.Request.URL.String()} {
+		if body := get(t, client, page, 200); !strings.Contains(body, "playing now") || strings.Contains(body, "4 minutes ago") {
+			t.Errorf("%s does not say playing now:\n%s", page, body)
+		}
+	}
+}
+
+func TestHeard(t *testing.T) {
+	now := time.Now()
+	recent, old := now.Add(-4*time.Minute), now.Add(-20*time.Minute)
+	for _, tc := range []struct {
+		lastPlay, t time.Time
+		want        string
+	}{
+		{recent, recent, "playing now"},
+		{now, recent, "last heard 4 minutes ago"},
+		{old, old, "last heard 20 minutes ago"},
+	} {
+		if got := heard(tc.lastPlay, tc.t); got != tc.want {
+			t.Errorf("heard(%v, %v) = %q, want %q", tc.lastPlay, tc.t, got, tc.want)
+		}
+	}
+}

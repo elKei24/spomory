@@ -328,6 +328,16 @@ func (s *Store) CountPlays(ctx context.Context, userID string) (int, error) {
 	return n, err
 }
 
+// LastPlay returns when the user's newest stored play happened, or the zero
+// time if there is none.
+func (s *Store) LastPlay(ctx context.Context, userID string) (time.Time, error) {
+	var ms sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(played_at) FROM plays WHERE user_id = ?`, userID).Scan(&ms); err != nil || !ms.Valid {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(ms.Int64), nil
+}
+
 // --- albums ----------------------------------------------------------------
 
 // Album is cached album metadata.

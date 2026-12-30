@@ -37,7 +37,7 @@
 
 <h2 class="section-title">Collector</h2>
 <div class="panel">
-  <p>Spotify is checked every {{.Interval}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
+  <p>Spotify is checked every {{.Interval}}{{if lt .ActiveInterval .Interval}}, and every {{.ActiveInterval}} while you are listening{{end}}. {{.Plays}} plays across {{.Albums}} albums recorded.</p>
   <ul class="plain muted">
     <li>Last check: {{timeago .Status.LastPoll}}{{if .Status.LastError}} · <span class="warn">failed: {{.Status.LastError}}</span>{{end}}</li>
     <li>Last success: {{timeago .Status.LastSuccess}} ({{.Status.NewPlays}} new plays)</li>
