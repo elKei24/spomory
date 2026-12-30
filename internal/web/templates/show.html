@@ -21,12 +21,12 @@
       {{if .Unheard}}
         <p class="status {{if .ManualDone}}muted{{end}}">{{if .ManualDone}}Skipped{{else}}Not started{{end}}</p>
       {{else if .Done}}
-        <p class="status muted">Finished · last heard {{timeago .LastPlayedAt}}</p>
+        <p class="status muted">Finished · {{heard $.LastPlay .LastPlayedAt}}</p>
       {{else}}
         <p class="status">{{position .}}</p>
         <p class="track">{{.LastArtists}} – {{.LastTrackName}}</p>
         <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
-        <p class="meta">last heard {{timeago .LastPlayedAt}} · {{.PlayCount}} plays recorded</p>
+        <p class="meta">{{heard $.LastPlay .LastPlayedAt}} · {{.PlayCount}} plays recorded</p>
       {{end}}
       <div class="actions">
         {{if .Unheard}}

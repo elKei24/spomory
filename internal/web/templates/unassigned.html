@@ -5,19 +5,19 @@
   <p>Albums from your history that no show rule matches. Turn one into a show and its episodes are tracked. Plays that match no show for 90 days are deleted.</p>
 </div>
 {{if not .Likely}}{{if not .Other}}<div class="panel">Nothing here yet. Listen to something, then <form method="post" action="/poll" class="inline"><input type="hidden" name="back" value="/unassigned"><button class="link">check Spotify now</button></form>.</div>{{end}}{{end}}
-{{if .Likely}}<h2 class="section-title">Looks like episodes</h2>{{template "albumlist" .Likely}}{{end}}
-{{if .Other}}<details class="section-title"><summary><h2>Everything else <span class="muted">({{len .Other}}) ▾</span></h2></summary><div style="margin-top:.75rem">{{template "albumlist" .Other}}</div></details>{{end}}
+{{if .Likely}}<h2 class="section-title">Looks like episodes</h2>{{template "albumlist" (albumList $.LastPlay .Likely)}}{{end}}
+{{if .Other}}<details class="section-title"><summary><h2>Everything else <span class="muted">({{len .Other}}) ▾</span></h2></summary><div style="margin-top:.75rem">{{template "albumlist" (albumList $.LastPlay .Other)}}</div></details>{{end}}
 {{end}}
 {{end}}
 
 {{define "albumlist"}}
 <div class="rows">
-{{range .}}
+{{range .Albums}}
   <article class="row">
     <a class="art" href="{{resumeURL .ID ""}}" title="{{.Name}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
     <div class="body">
       <h3>{{.Name}}</h3>
-      <p class="meta">{{.Artists}} · {{.TotalTracks}} tracks · {{.PlayCount}} plays · last {{timeago .LastPlayedAt}}</p>
+      <p class="meta">{{.Artists}} · {{.TotalTracks}} tracks · {{.PlayCount}} plays · {{heard $.LastPlay .LastPlayedAt}}</p>
       <div class="actions">{{template "spotifylink" (resumeURL .ID "")}}</div>
       <details class="inline-form">
         <summary class="btn sm ghost">Create show from this</summary>

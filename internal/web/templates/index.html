@@ -28,7 +28,7 @@
         <p class="track">{{.LastArtists}} – {{.LastTrackName}}</p>
         <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
         {{end}}
-        <p class="meta">last heard {{timeago .LastPlayedAt}} · {{$s.Done}} finished · {{$s.InProgress}} in progress</p>
+        <p class="meta">{{heard $.LastPlay .LastPlayedAt}} · {{$s.Done}} finished · {{$s.InProgress}} in progress</p>
         <div class="actions">
           {{if .Done}}
           {{template "spotifylink" (resumeURL .AlbumID "")}}
