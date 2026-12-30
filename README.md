@@ -13,7 +13,7 @@ Spotify only exposes your last 50 played tracks and has no "resume" position
 for albums. spomory connects to your Spotify account, polls that history every
 15 minutes into its own database, matches the albums against the shows you
 define, and shows per show: which episode, which track, when, with a
-**Play on Spotify** link and a **Play on device** button. It also lists new,
+**Open Spotify** link and a **Play now** button. It also lists new,
 unheard episodes with their release dates.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
@@ -108,8 +108,8 @@ would not fix it.
   played yet as **New**, with their release dates. Skip one and it disappears
   from that list. Episodes older than the first one you heard are not new; the
   show's page still lists them.
-- **Play on Spotify** opens the album in the Spotify app with that track
-  highlighted. **Play on device** starts the album at that track on your
+- **Open Spotify** opens the album in the Spotify app with that track
+  highlighted. **Play now** starts the album at that track on your
   active Spotify device through the Web API, or lets you pick a device.
 
 ## Privacy
@@ -122,7 +122,8 @@ connected (time, track, artists, album, track number), cached album metadata
 and done/skipped marks. One signed session cookie keeps you signed in. Cover
 images are loaded by the browser from Spotify's servers. **Disconnect &
 delete data** in the settings removes everything about you immediately; the
-same notice is shown on the sign-in page.
+same notice is shown on the sign-in page. The sign-in page also shows the
+terms of use that Spotify requires; connecting an account accepts them.
 
 ## Releases
 

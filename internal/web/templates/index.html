@@ -14,31 +14,31 @@
     {{with .Current}}
     <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">
       {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{initials $s.Show.Name}}</span>{{end}}
-      <div class="shade">
-        <h2>{{$s.Show.Name}}</h2>
-        <p class="ep">Episode <strong>{{epLabel .}}</strong> {{if .Done}}· finished{{else}}· {{position .}}{{end}}</p>
-      </div>
     </a>
     {{else}}
     <a class="art" href="/shows/{{.Show.ID}}">
       <span class="nocover accent">{{initials .Show.Name}}</span>
-      <div class="shade"><h2>{{.Show.Name}}</h2><p class="ep">Nothing heard yet</p></div>
     </a>
     {{end}}
     <div class="body">
+      <h2>{{.Show.Name}}</h2>
       {{with .Current}}
+        <p class="ep">Episode <strong>{{epLabel .}}</strong> {{if .Done}}· finished{{else}}· {{position .}}{{end}}</p>
         {{if not .Done}}
-        <p class="track" title="{{.LastArtists}} – {{.LastTrackName}}">{{.LastArtists}} – {{.LastTrackName}}</p>
+        <p class="track">{{.LastArtists}} – {{.LastTrackName}}</p>
         <div class="bar" role="progressbar" aria-valuenow="{{percent .}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{percent .}}%"></span></div>
         {{end}}
         <p class="meta">last heard {{timeago .LastPlayedAt}} · {{$s.Done}} finished · {{$s.InProgress}} in progress</p>
-        {{if not .Done}}
         <div class="actions">
-          {{template "spotifylink" (spotifyLink (resumeURL .AlbumID .LastTrackID) "Play on Spotify")}}
+          {{if .Done}}
+          {{template "spotifylink" (resumeURL .AlbumID "")}}
+          {{else}}
+          {{template "spotifylink" (resumeURL .AlbumID .LastTrackID)}}
           {{template "playbtn" (playBtn .AlbumID .LastTrackID)}}
+          {{end}}
         </div>
-        {{end}}
       {{else}}
+        <p class="ep">Nothing heard yet</p>
         <p class="meta">{{.Done}} finished · {{.InProgress}} in progress</p>
       {{end}}
       {{if .Unheard}}
@@ -46,8 +46,8 @@
         {{range take 3 .Unheard}}
         <li>
           <span class="badge">New</span>
-          <a class="ep" href="{{resumeURL .AlbumID ""}}" title="Open on Spotify">Episode {{epLabel .}}</a>
-          <button class="link sm" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play</button>
+          <a class="ep" href="{{resumeURL .AlbumID ""}}" title="Open Spotify">Episode {{epLabel .}}</a>
+          <button class="link sm" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play now</button>
           <span class="meta">{{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
         </li>
         {{end}}

@@ -46,5 +46,5 @@
 <script src="/static/app.js" defer></script>
 </body>
 </html>
-{{define "spotifylink"}}<a role="button" href="{{.URL}}" class="spotify"><span class="spotify-icon" aria-hidden="true"></span>{{.Label}}</a>{{end}}
-{{define "playbtn"}}<button class="ghost" data-play data-album="{{.AlbumID}}" data-track="{{.TrackID}}" title="Start on your active Spotify device without leaving this page">Play on device</button>{{end}}
+{{define "spotifylink"}}<a role="button" href="{{.}}" class="spotify"><span class="spotify-icon" aria-hidden="true"></span>Open Spotify</a>{{end}}
+{{define "playbtn"}}<button class="ghost" data-play data-album="{{.AlbumID}}" data-track="{{.TrackID}}" title="Start on your active Spotify device without leaving this page">Play now</button>{{end}}

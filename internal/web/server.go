@@ -216,9 +216,6 @@ func (s *Server) funcs() template.FuncMap {
 			return eps
 		},
 		"sub": func(a, b int) int { return a - b },
-		"spotifyLink": func(url, label string) map[string]string {
-			return map[string]string{"URL": url, "Label": label}
-		},
 		"playBtn": func(albumID, trackID string) map[string]string {
 			return map[string]string{"AlbumID": albumID, "TrackID": trackID}
 		},
