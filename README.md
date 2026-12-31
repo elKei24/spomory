@@ -1,16 +1,16 @@
-# spomory
+# Spomory
 
-A memory for the radio shows you follow on Spotify: spomory remembers how far
+A memory for the radio shows you follow on Spotify: Spomory remembers how far
 you got in each episode (ASOT, FSOE, ABGT, …) and lets you continue exactly
 there.
 
 Demo instance: [spomory.elkei.de](https://spomory.elkei.de)
 
-spomory is an independent project and is not affiliated with, endorsed or
+Spomory is an independent project and is not affiliated with, endorsed or
 sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
 
 Spotify only exposes your last 50 played tracks and has no "resume" position
-for albums. spomory connects to your Spotify account, polls that history every
+for albums. Spomory connects to your Spotify account, polls that history every
 15 minutes (every 3 while you are listening) into its own database, matches the
 albums against the shows you define, and shows per show: which episode, which
 track, when, with a
@@ -35,9 +35,9 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design.
      `https://spomory.example.net/auth/callback` or
      `http://127.0.0.1:8080/auth/callback`.
    - API: *Web API*.
-   - Under *User Management* add the Spotify account(s) that will use spomory
+   - Under *User Management* add the Spotify account(s) that will use Spomory
      (Development Mode allows up to five).
-   - Note the *Client ID*. The client secret is optional (spomory uses PKCE).
+   - Note the *Client ID*. The client secret is optional (Spomory uses PKCE).
 2. **Configure**: copy `.env.example` to `.env`, fill in `SPOTIFY_CLIENT_ID`,
    `BASE_URL` and `ENCRYPTION_KEY` (`openssl rand -hex 32`). The key encrypts
    your Spotify tokens at rest; losing it means reconnecting Spotify.
@@ -61,7 +61,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design.
    ./spomory
    ```
 
-4. Open `BASE_URL`, click **Connect Spotify**, approve. spomory imports your
+4. Open `BASE_URL`, click **Connect Spotify**, approve. Spomory imports your
    current history and sends you to **Unassigned**, where every album you
    played is listed. Click **Create show from this** on an episode of each of
    your shows; the suggested title pattern is derived from the album name and
@@ -102,18 +102,18 @@ would not fix it.
   the new plays. If a poll returns a full window of 50, plays may have been
   missed; this is recorded and shown as a possible gap.
 - You count as listening while your newest play is more recent than
-  `LISTENING_TIMEOUT`. spomory then polls every `ACTIVE_POLL_INTERVAL` and shows
+  `LISTENING_TIMEOUT`. Spomory then polls every `ACTIVE_POLL_INTERVAL` and shows
   that album as **playing now**.
 - An open page reloads itself when you come back to it after a minute or more.
 - A **show** is a regular expression on the album title with a group
   `(?P<episode>\d+)`, optionally restricted to an artist. Rules can be edited
   at any time; episodes are re-derived from the stored history.
-- Once a day, spomory deletes plays that are older than 90 days and whose album
+- Once a day, Spomory deletes plays that are older than 90 days and whose album
   has matched none of your shows for 90 days. It also deletes cached albums that
   no play or show uses. Plays of your shows are kept until you disconnect.
 - Per episode, the **last played track** is the resume point and the furthest
   track decides whether the episode is finished (or you mark it done).
-- Every six hours, and whenever a show rule changes, spomory asks Spotify for
+- Every six hours, and whenever a show rule changes, Spomory asks Spotify for
   the newest albums of each show's artist and lists the episodes you have not
   played yet as **New**, with their release dates. Skip one and it disappears
   from that list. Episodes older than the first one you heard are not new; the
@@ -124,7 +124,7 @@ would not fix it.
 
 ## Privacy
 
-Everything stays in a SQLite database on the server you run; spomory talks to
+Everything stays in a SQLite database on the server you run; Spomory talks to
 no one but Spotify. Stored per connected account: Spotify user id and display
 name, the OAuth tokens (encrypted at rest), the plays Spotify reported while
 connected (time, track, artists, album, track number), cached album metadata

@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0d1017" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f4f5f9" media="(prefers-color-scheme: light)">
-<title>{{.Title}}{{if ne .Title "spomory"}} · spomory{{end}}</title>
+<title>{{.Title}}{{if ne .Title "Spomory"}} · Spomory{{end}}</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.svg">
@@ -15,7 +15,7 @@
 <body{{if .User}} class="has-tabs"{{end}}>
 <header class="topbar">
   <div class="container">
-    <a href="/" class="brand"><img src="/static/icon.svg" alt="" width="30" height="30"> spomory</a>
+    <a href="/" class="brand"><img src="/static/icon.svg" alt="" width="30" height="30"> Spomory</a>
     {{if .User}}
     <nav class="tabs" aria-label="Main">
       <a href="/" {{if eq .Path "/"}}aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg><span>Shows</span></a>
@@ -31,7 +31,7 @@
 </main>
 <footer>
   <div class="container">
-    spomory is an independent project and is not affiliated with, endorsed or sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
+    Spomory is an independent project and is not affiliated with, endorsed or sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
     Album names, track names and cover art are provided by Spotify.
   </div>
 </footer>

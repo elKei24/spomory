@@ -1,5 +1,5 @@
 // Package spotify is a minimal client for the parts of the Spotify Web API
-// and Accounts service that spomory uses.
+// and Accounts service that Spomory uses.
 package spotify
 
 import (
@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// Scopes needed by spomory.
+// Scopes needed by Spomory.
 var Scopes = []string{
 	"user-read-recently-played",
 	"user-read-playback-state",

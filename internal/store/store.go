@@ -1,4 +1,4 @@
-// Package store persists spomory's data in SQLite.
+// Package store persists Spomory's data in SQLite.
 package store
 
 import (
