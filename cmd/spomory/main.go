@@ -136,7 +136,7 @@ func run(log *slog.Logger) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval, "active_poll_interval", cfg.ActivePollInterval, "listening_timeout", cfg.ListeningTimeout)
+	log.Info("Spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval, "active_poll_interval", cfg.ActivePollInterval, "listening_timeout", cfg.ListeningTimeout)
 
 	select {
 	case err := <-errc:

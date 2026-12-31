@@ -1,4 +1,4 @@
-// Package web serves spomory's HTML pages and small JSON API.
+// Package web serves Spomory's HTML pages and small JSON API.
 package web
 
 import (
@@ -96,7 +96,7 @@ func (s *Server) harden(h http.Handler) http.Handler {
 		hd.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		// Pages show personal listening history; static files override this.
 		hd.Set("Cache-Control", "no-store")
-		// No Strict-Transport-Security: spomory never terminates TLS, and
+		// No Strict-Transport-Security: Spomory never terminates TLS, and
 		// transport policy for a hostname belongs to the reverse proxy that
 		// does.
 		if r.Body != nil {
@@ -488,7 +488,7 @@ func (s *Server) authDisconnect(w http.ResponseWriter, r *http.Request, u *store
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	u := s.currentUser(r)
 	if u == nil {
-		s.render(w, r, "landing.html", "spomory", nil, nil)
+		s.render(w, r, "landing.html", "Spomory", nil, nil)
 		return
 	}
 	ov, err := s.App.Overview(r.Context(), u.ID)
@@ -501,7 +501,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	if len(gaps) > 0 && time.Since(gaps[0].NoticedAt) < 24*time.Hour {
 		recentGap = &gaps[0]
 	}
-	s.render(w, r, "index.html", "spomory", u, map[string]any{
+	s.render(w, r, "index.html", "Spomory", u, map[string]any{
 		"Shows":  ov,
 		"Status": s.Collector.Status(u.ID),
 		"Gap":    recentGap,
@@ -813,7 +813,7 @@ func (s *Server) apiOverview(w http.ResponseWriter, r *http.Request, u *store.Us
 func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"name": "spomory", "short_name": "spomory", "start_url": "/", "display": "standalone",
+		"name": "Spomory", "short_name": "Spomory", "start_url": "/", "display": "standalone",
 		"background_color": "#0d1017", "theme_color": "#0d1017",
 		"icons": []map[string]string{{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}},
 	})
@@ -836,7 +836,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 // redirectFlash redirects to a local path and hands the next page a message
 // through a short-lived cookie. A query parameter would let anyone craft a
-// link that shows their own text inside spomory's pages.
+// link that shows their own text inside Spomory's pages.
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, msg string) {
 	s.setCookie(w, flashCookie, base64.RawURLEncoding.EncodeToString([]byte(msg)), time.Minute)
 	http.Redirect(w, r, to, http.StatusSeeOther)

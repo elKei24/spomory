@@ -1,5 +1,5 @@
-// Command fakespotify serves a fake Spotify for developing spomory without a
-// real account. Run spomory with:
+// Command fakespotify serves a fake Spotify for developing Spomory without a
+// real account. Run Spomory with:
 //
 //	SPOTIFY_ACCOUNTS_URL=http://127.0.0.1:9090 SPOTIFY_API_URL=http://127.0.0.1:9090/v1
 package main

@@ -1,5 +1,5 @@
 // Package spotifytest is an in-memory fake of the parts of Spotify that
-// spomory talks to. It serves both the tests and cmd/fakespotify.
+// Spomory talks to. It serves both the tests and cmd/fakespotify.
 package spotifytest
 
 import (

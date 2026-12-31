@@ -1,6 +1,6 @@
-# spomory — design
+# Spomory — design
 
-**spomory** is a memory for the radio shows you follow on Spotify: it
+**Spomory** is a memory for the radio shows you follow on Spotify: it
 remembers how far you got in each episode (ASOT, FSOE, ABGT, …) and gives you
 a one-click way to continue exactly there. It is an independent project, not
 affiliated with Spotify AB.
@@ -16,7 +16,7 @@ sitting. Spotify has no per-album "resume" position: once you play something
 else, the only trace of where you were is buried in the recently-played list,
 and that list only holds the last 50 tracks.
 
-spomory should:
+Spomory should:
 
 1. Connect to your Spotify account once.
 2. Keep its own, long-term listening history for the shows you care about.
@@ -44,7 +44,7 @@ Platform constraints that shape the design:
   developer account and not published; `429` with `reason: QUOTA_EXCEEDED`
   means stop, not retry.
 - **History is lossy**: anything that scrolls out of the 50-track window
-  before we fetch it is gone forever. spomory therefore has to **poll
+  before we fetch it is gone forever. Spomory therefore has to **poll
   continuously from a server**, not only when you open the UI.
 - `context` can be `null` (some clients, Smart Shuffle, etc.). The track's own
   `album` field is the fallback for identifying the episode.
@@ -128,7 +128,7 @@ plays, all its episodes are new.
 ## 4. Architecture
 
 ```
-            ┌──────────────────────────── spomory (one process) ─────────────────────────┐
+            ┌──────────────────────────── Spomory (one process) ─────────────────────────┐
 Spotify ◄───┤ Collector (scheduler)      Store (SQLite)        Web (UI + JSON API)       │
  Web API    │  • every 15 min:            • users/tokens        • /            overview    │
             │    recently-played after=…  • plays               • /shows/:id   episodes    │
@@ -263,9 +263,9 @@ corrected before its history is lost.
 1. Create an app at developer.spotify.com (Development Mode): add your
    Spotify account under *User Management*, set the redirect URI to
    `${BASE_URL}/auth/callback`.
-2. Start spomory, open it, click **Connect Spotify**, approve the scopes
+2. Start Spomory, open it, click **Connect Spotify**, approve the scopes
    `user-read-recently-played user-read-playback-state user-modify-playback-state`.
-3. spomory immediately imports the current 50 recently-played tracks and
+3. Spomory immediately imports the current 50 recently-played tracks and
    starts polling.
 4. Visit `/unassigned`, turn the ASOT/FSOE/ABGT albums it finds into show
    rules. From now on every episode is tracked.

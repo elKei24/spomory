@@ -1,4 +1,4 @@
-// Package config loads spomory's configuration from the environment.
+// Package config loads Spomory's configuration from the environment.
 package config
 
 import (
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Config holds everything spomory needs at runtime.
+// Config holds everything Spomory needs at runtime.
 type Config struct {
 	// SpotifyClientID is the Development Mode client ID from the Spotify dashboard.
 	SpotifyClientID string
@@ -100,7 +100,7 @@ func (c Config) Warnings() []string {
 	if u, err := url.Parse(c.BaseURL); err == nil && u.Scheme == "http" {
 		h := u.Hostname()
 		if ip := net.ParseIP(h); h != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			out = append(out, "BASE_URL uses plain HTTP on a non-loopback host: the session cookie travels unencrypted and is not marked Secure; serve spomory over HTTPS")
+			out = append(out, "BASE_URL uses plain HTTP on a non-loopback host: the session cookie travels unencrypted and is not marked Secure; serve Spomory over HTTPS")
 		}
 	}
 	if c.SpotifyAccountsURL != "" || c.SpotifyAPIURL != "" {

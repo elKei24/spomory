@@ -51,7 +51,7 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("%s: unsafe-inline before style-src: %q", tc.base, csp)
 		}
 		if h.Get("Strict-Transport-Security") != "" {
-			t.Errorf("%s: HSTS is the reverse proxy's call, not spomory's", tc.base)
+			t.Errorf("%s: HSTS is the reverse proxy's call, not Spomory's", tc.base)
 		}
 	}
 }
