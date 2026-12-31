@@ -20,6 +20,19 @@ finds the original, unmixed release and saves it to your library.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
+## Screenshots
+
+Demo listening history; album names, track names and cover art are provided by
+Spotify.
+
+![Overview: one card per show with the current episode, the last played track and new episodes](docs/screenshots/overview.webp)
+
+| All episodes of a show | Finding the original of a song |
+| --- | --- |
+| ![Episode list of a show with progress and new episodes](docs/screenshots/show.webp) | ![Song list with the original releases found for one song](docs/screenshots/original.webp) |
+
+<img src="docs/screenshots/mobile.webp" width="300" alt="The overview on a phone">
+
 ## Requirements
 
 - A Spotify **Premium** account (Spotify requires it for Development Mode apps
@@ -195,4 +208,10 @@ SPOTIFY_CLIENT_ID=dev BASE_URL=http://127.0.0.1:8080 LISTEN_ADDR=127.0.0.1:8080 
 ENCRYPTION_KEY=$(openssl rand -hex 32) DATA_DIR=/tmp/spomory-dev \
 SPOTIFY_ACCOUNTS_URL=http://127.0.0.1:9090 SPOTIFY_API_URL=http://127.0.0.1:9090/v1 \
 go run ./cmd/spomory
+
+# Retake the screenshots in docs/screenshots after changing the UI. Uses the
+# real Spotify catalogue with a made-up account and history; needs the id and
+# secret of a Spotify app:
+npm install --no-save playwright && npx playwright install chromium
+SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... node scripts/screenshots.mjs
 ```
