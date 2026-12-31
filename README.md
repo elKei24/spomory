@@ -15,7 +15,8 @@ for albums. Spomory connects to your Spotify account, polls that history every
 albums against the shows you define, and shows per show: which episode, which
 track, when, with a
 **Open Spotify** link and a **Play now** button. It also lists new,
-unheard episodes with their release dates.
+unheard episodes with their release dates. If you like a song in a show, Spomory
+finds the original, unmixed release and saves it to your library.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
@@ -118,6 +119,12 @@ would not fix it.
   played yet as **New**, with their release dates. Skip one and it disappears
   from that list. Episodes older than the first one you heard are not new; the
   show's page still lists them.
+- **Songs** lists the songs of an episode; intros and announcements are folded
+  away below. **Find original** searches Spotify for the regular release of a
+  song and shows the best one to three matches, or a warning if there is none:
+  shows often play songs before their release or as an unnamed "ID". **Save**
+  adds a match to your Liked Songs. If you connected before this feature
+  existed, Spomory asks you to reconnect Spotify once to allow that.
 - **Open Spotify** opens the album in the Spotify app with that track
   highlighted. **Play now** starts the album at that track on your
   active Spotify device through the Web API, or lets you pick a device.
@@ -129,7 +136,8 @@ no one but Spotify. Stored per connected account: Spotify user id and display
 name, the OAuth tokens (encrypted at rest), the plays Spotify reported while
 connected (time, track, artists, album, track number), cached album metadata
 (name, artists, release date, track count, cover image URL), your show rules
-and done/skipped marks. One signed session cookie keeps you signed in. Cover
+and done/skipped marks. Your saved songs are not stored; Spomory only asks Spotify
+whether the matches it shows are among them. One signed session cookie keeps you signed in. Cover
 images are loaded by the browser from Spotify's servers. **Disconnect &
 delete data** in the settings removes everything about you immediately; the
 same notice is shown on the sign-in page. The sign-in page also shows the
@@ -170,6 +178,11 @@ git config core.hooksPath .githooks
 
 ```sh
 go test ./...
+
+# Print which originals are found for real episodes (album ids), to read through.
+# Any access token works, also one from the client credentials flow:
+SPOTIFY_LIVE_TOKEN=... SPOTIFY_LIVE_ALBUMS=4Tbtk5dKNBonA4YAq0L2FT \
+go test -v -run TestLive ./internal/originals
 
 # Run against a fake Spotify with demo data instead of a real account:
 go run ./cmd/fakespotify &

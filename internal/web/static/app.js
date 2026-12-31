@@ -52,6 +52,61 @@
     play(btn.dataset.album, btn.dataset.track, null, btn);
   });
 
+  // Find original: the server answers with the matches as an HTML fragment.
+  // A second click closes them again.
+  async function findOriginal(btn) {
+    const box = document.getElementById(btn.getAttribute('aria-controls'));
+    const show = (open) => {
+      box.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = open ? 'Close' : 'Find original';
+    };
+    if (!box.hidden) { show(false); return; }
+    if (box.dataset.loaded) { show(true); return; }
+    btn.setAttribute('aria-busy', 'true');
+    try {
+      const res = await fetch(btn.dataset.original);
+      if (res.status === 401) { location.href = '/'; return; }
+      if ((res.headers.get('Content-Type') || '').startsWith('text/html')) {
+        box.innerHTML = await res.text();
+      } else {
+        box.textContent = 'Something went wrong (HTTP ' + res.status + ').';
+      }
+      if (res.ok) box.dataset.loaded = 'yes';
+    } catch (e) {
+      box.textContent = 'Network error: ' + e;
+    } finally {
+      btn.removeAttribute('aria-busy');
+    }
+    show(true);
+  }
+
+  async function save(btn) {
+    btn.setAttribute('aria-busy', 'true');
+    let msg = '';
+    try {
+      const res = await fetch('/library/' + encodeURIComponent(btn.dataset.save), { method: 'POST' });
+      if (!res.ok) {
+        msg = 'HTTP ' + res.status;
+        try { msg = (await res.json()).error || msg; } catch (_) {}
+      }
+    } catch (e) {
+      msg = 'Network error: ' + e;
+    }
+    btn.removeAttribute('aria-busy');
+    if (msg) { alert('Could not save the song: ' + msg); return; }
+    btn.textContent = 'Saved';
+    btn.className = 'ghost';
+    btn.disabled = true;
+  }
+
+  document.addEventListener('click', (e) => {
+    const find = e.target.closest('[data-original]');
+    if (find) findOriginal(find);
+    const saveBtn = e.target.closest('[data-save]');
+    if (saveBtn) save(saveBtn);
+  });
+
   // The Content-Security-Policy allows no inline handlers, so the small
   // behaviours live here: data-close closes a dialog, data-confirm asks
   // before a button or form goes through.
@@ -76,9 +131,10 @@
   let stale = false;
   let retry;
 
-  // A reload must not throw away typed input or close the device picker.
+  // A reload must not throw away typed input or found originals, or close the
+  // device picker.
   function busy() {
-    return dialog.open || document.querySelector('[aria-busy=true]') !== null ||
+    return dialog.open || document.querySelector('[aria-busy=true], .original:not([hidden])') !== null ||
       [...document.querySelectorAll('input:not([type=hidden])')].some((i) => i.value !== i.defaultValue);
   }
 

@@ -29,6 +29,8 @@ type App struct {
 	// episodesMu keeps Cleanup from deleting an album that RebuildEpisodes
 	// has read and is about to match to a show.
 	episodesMu sync.Mutex
+
+	tracks trackCache
 }
 
 // New creates an App.
