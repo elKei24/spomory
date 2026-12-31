@@ -12,7 +12,7 @@
 {{range .Shows}}{{$s := .}}
   <article class="card">
     {{with .Current}}
-    <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">
+    <a class="art" href="{{songsURL .}}" title="Songs of {{.AlbumName}}">
       {{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{initials $s.Show.Name}}</span>{{end}}
     </a>
     {{else}}
@@ -46,7 +46,7 @@
         {{range take 3 .Unheard}}
         <li>
           <span class="badge">New</span>
-          <a class="ep" href="{{resumeURL .AlbumID ""}}" title="Open Spotify">Episode {{epLabel .}}</a>
+          <a class="ep" href="{{songsURL .}}">Episode {{epLabel .}}</a>
           <button class="link sm" data-play data-album="{{.AlbumID}}" data-track="" title="Start on your active Spotify device">Play now</button>
           <span class="meta">{{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</span>
         </li>
@@ -54,7 +54,7 @@
         {{if gt (len .Unheard) 3}}<li class="more"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
       </ul>
       {{end}}
-      <p class="meta footer">{{with .Current}}<a href="/shows/{{.ShowID}}/episodes/{{.AlbumID}}#last">Songs in this episode →</a> · {{end}}<a href="/shows/{{.Show.ID}}">All episodes →</a></p>
+      <p class="meta footer">{{with .Current}}<a href="{{songsURL .}}">Songs in this episode →</a> · {{end}}<a href="/shows/{{.Show.ID}}">All episodes →</a></p>
     </div>
   </article>
 {{end}}

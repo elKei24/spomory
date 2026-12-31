@@ -213,7 +213,7 @@ func (s *Server) funcs() template.FuncMap {
 		"heard":     s.heard,
 		"duration":  duration,
 		"resumeURL": spotify.AlbumURL,
-		"trackURL":  spotify.TrackURL,
+		"songsURL":  songsURL,
 		"length":    trackLength,
 		"position":  position,
 		"percent": func(p store.EpisodeProgress) int {

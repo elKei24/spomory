@@ -124,7 +124,7 @@ func TestFullFlow(t *testing.T) {
 	if !strings.Contains(body, "https://open.spotify.com/album/asot1250?highlight=spotify%3Atrack%3Aasot1250-t06") {
 		t.Errorf("overview lacks resume link:\n%s", body)
 	}
-	if !strings.Contains(body, `class="badge">New</span>`) || !strings.Contains(body, `href="https://open.spotify.com/album/asot1252"`) || !strings.Contains(body, "Episode 1252") {
+	if !strings.Contains(body, `class="badge">New</span>`) || !strings.Contains(body, `href="/shows/1/episodes/asot1252"`) || !strings.Contains(body, "Episode 1252") {
 		t.Errorf("overview lacks new episode:\n%s", body)
 	}
 

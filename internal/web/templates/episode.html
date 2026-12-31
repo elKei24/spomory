@@ -7,6 +7,15 @@
     <h1>Episode {{epLabel $ep}}</h1>
     <p class="stats">{{$ep.AlbumName}} · released {{releaseDate $ep.ReleaseDate}}{{if .Count}} · {{.Count}} songs{{end}}</p>
     {{if .Started}}<p class="stats"><a href="#last">Jump to the last played song</a></p>{{end}}
+    <div class="actions">
+      {{if or $ep.Unheard $ep.Done}}
+      {{template "spotifylink" (resumeURL $ep.AlbumID "")}}
+      {{template "playbtn" (playBtn $ep.AlbumID "")}}
+      {{else}}
+      {{template "spotifylink" (resumeURL $ep.AlbumID $ep.LastTrackID)}}
+      {{template "playbtn" (playBtn $ep.AlbumID $ep.LastTrackID)}}
+      {{end}}
+    </div>
   </div>
 </section>
 {{if .Error}}<div class="flash">The songs could not be loaded. {{.Error}}</div>{{end}}
@@ -28,7 +37,7 @@
 <li class="song{{if .Played}} played{{end}}" id="t-{{$t.ID}}">
   <span class="num">{{$t.TrackNumber}}</span>
   <div class="what">
-    <p class="name"><a href="{{trackURL $t.ID}}" title="Open Spotify">{{if .Song.Spoken}}{{$t.Name}}{{else}}{{.Song.Title}}{{end}}</a>{{if .Last}} <span class="badge" id="last">Last played</span>{{end}}</p>
+    <p class="name"><a href="{{resumeURL .Episode.AlbumID $t.ID}}" title="Open Spotify">{{if .Song.Spoken}}{{$t.Name}}{{else}}{{.Song.Title}}{{end}}</a>{{if .Last}} <span class="badge" id="last">Last played</span>{{end}}</p>
     <p class="meta">{{$t.ArtistNames}}{{if and .Song.Version (not .Song.Spoken)}} · {{.Song.Version}}{{end}} · {{length $t.DurationMS}}</p>
   </div>
   {{if not .Song.Spoken}}<button class="ghost sm" data-original="/shows/{{.Episode.ShowID}}/episodes/{{.Episode.AlbumID}}/tracks/{{$t.ID}}/original" aria-expanded="false" aria-controls="o-{{$t.ID}}">Find original</button>
@@ -52,7 +61,7 @@
 {{$o := .}}
 {{range .Matches}}{{$t := .Track}}
   <li>
-    <a class="art" href="{{trackURL $t.ID}}" title="{{$t.Album.Name}} on Spotify">{{with $t.Album.Cover}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
+    <a class="art" href="{{resumeURL $t.Album.ID $t.ID}}" title="{{$t.Album.Name}} on Spotify">{{with $t.Album.Cover}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
     <div class="what">
       <p class="name">{{$t.Name}}</p>
       <p class="meta">{{$t.ArtistNames}}</p>
@@ -61,7 +70,7 @@
     <div class="actions">
       {{if index $o.Saved $t.ID}}<button class="ghost" disabled>Saved</button>
       {{else if not $o.NeedsReconnect}}<button class="primary" data-save="{{$t.ID}}" title="Add to your Liked Songs on Spotify">Save</button>{{end}}
-      {{template "spotifylink" (trackURL $t.ID)}}
+      {{template "spotifylink" (resumeURL $t.Album.ID $t.ID)}}
     </div>
   </li>
 {{end}}
