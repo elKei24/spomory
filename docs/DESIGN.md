@@ -198,7 +198,7 @@ links that open the Spotify app directly. Pages:
 - `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
 - `/settings` — Spotify connect/disconnect, show rules editor (plain form,
   server-side preview of which albums the rule matches), collector status
-  (last poll, gaps, quota warnings).
+  (last poll, gaps, quota warnings), app version in the footer.
 - `/unassigned` — albums that match no rule, with "create show from this".
 
 JSON equivalents under `/api/...` so a widget or CLI can use the same data,

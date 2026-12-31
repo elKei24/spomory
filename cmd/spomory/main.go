@@ -29,6 +29,10 @@ import (
 	"github.com/elKei24/spomory/internal/web"
 )
 
+// version is the release tag, set at build time with
+// -ldflags="-X main.version=v1.2.3" (see the Dockerfile).
+var version = "dev"
+
 func main() {
 	check := flag.Bool("healthcheck", false, "probe the instance listening on LISTEN_ADDR and exit 0 if it is healthy")
 	flag.Parse()
@@ -118,6 +122,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	srv.Version = version
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -136,7 +141,7 @@ func run(log *slog.Logger) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("Spomory listening", "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval, "active_poll_interval", cfg.ActivePollInterval, "listening_timeout", cfg.ListeningTimeout)
+	log.Info("Spomory listening", "version", version, "addr", cfg.ListenAddr, "base_url", cfg.BaseURL, "poll_interval", cfg.PollInterval, "active_poll_interval", cfg.ActivePollInterval, "listening_timeout", cfg.ListeningTimeout)
 
 	select {
 	case err := <-errc:

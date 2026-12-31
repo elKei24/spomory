@@ -33,6 +33,7 @@
   <div class="container">
     Spomory is an independent project and is not affiliated with, endorsed or sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
     Album names, track names and cover art are provided by Spotify.
+    {{if and .Version (eq .Path "/settings")}}<br>Spomory {{.Version}}{{end}}
   </div>
 </footer>
 <dialog id="devices">
