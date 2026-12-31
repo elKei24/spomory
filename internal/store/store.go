@@ -328,14 +328,20 @@ func (s *Store) CountPlays(ctx context.Context, userID string) (int, error) {
 	return n, err
 }
 
-// LastPlay returns when the user's newest stored play happened, or the zero
-// time if there is none.
-func (s *Store) LastPlay(ctx context.Context, userID string) (time.Time, error) {
-	var ms sql.NullInt64
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(played_at) FROM plays WHERE user_id = ?`, userID).Scan(&ms); err != nil || !ms.Valid {
-		return time.Time{}, err
+// LastPlay returns when the user's newest stored play happened and whether it
+// was of an episode of one of their shows. The time is zero if there is none.
+func (s *Store) LastPlay(ctx context.Context, userID string) (at time.Time, ofShow bool, err error) {
+	var ms int64
+	err = s.db.QueryRowContext(ctx, `
+SELECT p.played_at, EXISTS (SELECT 1 FROM episodes e WHERE e.user_id = p.user_id AND e.album_id = p.album_id)
+FROM plays p WHERE p.user_id = ? ORDER BY p.played_at DESC LIMIT 1`, userID).Scan(&ms, &ofShow)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
 	}
-	return time.UnixMilli(ms.Int64), nil
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.UnixMilli(ms), ofShow, nil
 }
 
 // --- albums ----------------------------------------------------------------

@@ -11,7 +11,7 @@ sponsored by Spotify AB. Spotify is a trademark of Spotify AB.
 
 Spotify only exposes your last 50 played tracks and has no "resume" position
 for albums. Spomory connects to your Spotify account, polls that history every
-15 minutes (every 3 while you are listening) into its own database, matches the
+15 minutes (every 3 while you are listening to a show) into its own database, matches the
 albums against the shows you define, and shows per show: which episode, which
 track, when, with a
 **Open Spotify** link and a **Play now** button. It also lists new,
@@ -94,7 +94,7 @@ Add it to your phone's home screen: the page is an installable web app.
 | `LISTEN_ADDR` | `:8080` | Bind address. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Holds `spomory.db`. |
 | `POLL_INTERVAL` | `15m` | How often Spotify's history is fetched. 50 tracks is roughly three hours of listening, so anything up to `1h` is safe. |
-| `ACTIVE_POLL_INTERVAL` | `3m` | How often the history is fetched while you are listening. No effect unless shorter than `POLL_INTERVAL`. |
+| `ACTIVE_POLL_INTERVAL` | `3m` | How often the history is fetched while you are listening to one of your shows. No effect unless shorter than `POLL_INTERVAL`. |
 | `LISTENING_TIMEOUT` | `15m` | You count as listening until your newest play is this old. Keep it longer than your longest tracks. |
 
 ## Monitoring
@@ -116,8 +116,8 @@ would not fix it.
   the new plays. If a poll returns a full window of 50, plays may have been
   missed; this is recorded and shown as a possible gap.
 - You count as listening while your newest play is more recent than
-  `LISTENING_TIMEOUT`. Spomory then polls every `ACTIVE_POLL_INTERVAL` and shows
-  that album as **playing now**.
+  `LISTENING_TIMEOUT`. Spomory then shows that album as **playing now** and, if
+  it is an episode of one of your shows, polls every `ACTIVE_POLL_INTERVAL`.
 - An open page reloads itself every `ACTIVE_POLL_INTERVAL`, and right away when
   you come back to it after a minute or more. It waits while you are typing or have something
   opened on it, such as the originals of a song.

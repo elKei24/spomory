@@ -180,7 +180,7 @@ func TestFullFlow(t *testing.T) {
 
 	// Settings renders.
 	body = get(t, client, srv.URL+"/settings", 200)
-	for _, want := range []string{"checked every 1h, and every 3min while you are listening", "repeated every 6h<"} {
+	for _, want := range []string{"checked every 1h, and every 3min while you are listening to one of your shows", "repeated every 6h<"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings page lacks %q:\n%s", want, body)
 		}
@@ -409,7 +409,7 @@ func TestDuration(t *testing.T) {
 	}
 }
 
-// Open pages reload as often as listening users are polled; the landing page
+// Open pages reload as often as users listening to a show are polled; the landing page
 // has nothing to refresh.
 func TestReloadInterval(t *testing.T) {
 	_, srv := newTestServer(t)

@@ -200,7 +200,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	if user != nil {
 		pd.ReloadSeconds = int(s.Collector.ActiveInterval().Seconds())
 		var err error
-		if pd.LastPlay, err = s.App.Store.LastPlay(r.Context(), user.ID); err != nil {
+		if pd.LastPlay, _, err = s.App.Store.LastPlay(r.Context(), user.ID); err != nil {
 			s.Log.Error("reading last play", "err", err)
 		}
 	}

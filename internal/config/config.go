@@ -31,8 +31,8 @@ type Config struct {
 	EncryptionKey []byte
 	// PollInterval is how often the recently-played history is fetched per user.
 	PollInterval time.Duration
-	// ActivePollInterval replaces PollInterval for users who are listening,
-	// if it is shorter.
+	// ActivePollInterval replaces PollInterval for users who are listening
+	// to one of their shows, if it is shorter.
 	ActivePollInterval time.Duration
 	// ListeningTimeout is how long after their newest play users still count
 	// as listening.
