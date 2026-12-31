@@ -48,6 +48,7 @@ func newTestServer(t *testing.T) (*spotifytest.Fake, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	web.Version = "v1.2.3"
 	srv.Config.Handler = web.Handler()
 	return fake, srv
 }
@@ -186,6 +187,13 @@ func TestFullFlow(t *testing.T) {
 	}
 	if !strings.Contains(body, "Matches 3 albums") {
 		t.Errorf("settings page lacks match count:\n%s", body)
+	}
+	// The version is in the footer of the settings page only.
+	if _, footer, _ := strings.Cut(body, "<footer>"); !strings.Contains(footer, "Spomory v1.2.3") {
+		t.Errorf("settings page footer lacks the version:\n%s", footer)
+	}
+	if strings.Contains(get(t, client, srv.URL+"/", 200), "v1.2.3") {
+		t.Error("start page shows the version")
 	}
 }
 

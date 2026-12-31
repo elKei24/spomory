@@ -46,9 +46,11 @@ type Server struct {
 	Collector *collector.Collector
 	BaseURL   string
 	Log       *slog.Logger
-	tmpl      map[string]*template.Template
-	mux       *http.ServeMux
-	secure    bool
+	// Version is the running build, shown in the footer of the settings page.
+	Version string
+	tmpl    map[string]*template.Template
+	mux     *http.ServeMux
+	secure  bool
 }
 
 // New builds the server and parses the templates.
@@ -188,7 +190,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 		http.Error(w, "template missing: "+name, 500)
 		return
 	}
-	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Flash: s.takeFlash(w, r)}
+	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Version: s.Version, Flash: s.takeFlash(w, r)}
 	if user != nil {
 		var err error
 		if pd.LastPlay, err = s.App.Store.LastPlay(r.Context(), user.ID); err != nil {
