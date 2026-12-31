@@ -30,7 +30,8 @@ type App struct {
 	// has read and is about to match to a show.
 	episodesMu sync.Mutex
 
-	tracks trackCache
+	tracks  trackCache
+	library libraryCache
 }
 
 // New creates an App.
@@ -100,6 +101,12 @@ func (a *App) AccessToken(ctx context.Context, userID string) (string, error) {
 		return "", err
 	}
 	return tok.AccessToken, nil
+}
+
+// DeleteUser removes a user and everything Spomory knows about them.
+func (a *App) DeleteUser(ctx context.Context, userID string) error {
+	a.library.forget(userID)
+	return a.Store.DeleteUser(ctx, userID)
 }
 
 // Rules compiles the user's shows. Invalid rules are skipped and logged.

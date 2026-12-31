@@ -72,7 +72,7 @@
       } else {
         box.textContent = 'Something went wrong (HTTP ' + res.status + ').';
       }
-      if (res.ok) box.dataset.loaded = 'yes';
+      if (res.ok && !box.querySelector('[data-incomplete]')) box.dataset.loaded = 'yes';
     } catch (e) {
       box.textContent = 'Network error: ' + e;
     } finally {

@@ -487,7 +487,7 @@ func (s *Server) authDisconnect(w http.ResponseWriter, r *http.Request, u *store
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
 	}
-	if err := s.App.Store.DeleteUser(r.Context(), u.ID); err != nil {
+	if err := s.App.DeleteUser(r.Context(), u.ID); err != nil {
 		s.fail(w, err)
 		return
 	}

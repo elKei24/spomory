@@ -152,6 +152,36 @@ func Find(ctx context.Context, s Searcher, song Song) (Result, error) {
 	return res, nil
 }
 
+// SavedVersions returns the tracks of a library that are the song in any
+// version, or part of it if it is a mashup. Copies from shows and DJ mixes
+// count too. The matches themselves are left out.
+func SavedVersions(r Result, library []spotify.Track) []spotify.Track {
+	if r.Song.Unknown {
+		return nil
+	}
+	skip := map[string]bool{"": true}
+	artists := r.Song.Track.Artists
+	for _, m := range r.Matches {
+		skip[m.Track.ID] = true
+		if m.Kind == OtherArtist {
+			// The show names only the label, the match the possible artist.
+			artists = append(artists[:len(artists):len(artists)], m.Track.Artists...)
+		}
+	}
+	var out []spotify.Track
+	for _, t := range library {
+		if skip[t.ID] || commonArtists(artists, t.Artists) == 0 {
+			continue
+		}
+		key := parseTitle(t.Name, t.Album.Name, r.Song.title.showCode).key
+		if similar(key, r.Song.title.key) || isPart(r.Song.Title, key) {
+			skip[t.ID] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 type query struct {
 	text   string
 	offset int

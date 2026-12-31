@@ -16,7 +16,7 @@
       <li><strong>Account:</strong> your Spotify user id and display name, and the access tokens Spotify issues, encrypted at rest.</li>
       <li><strong>Listening history:</strong> for each play Spotify reports while you are connected: time, track, artists, album and track number. This is what makes resuming possible; Spotify itself keeps only your last 50 plays. Plays that match none of your shows for 90 days are deleted.</li>
       <li><strong>Catalogue data:</strong> the name, artists, release date, track count and cover image address of the albums involved, cached so pages load without asking Spotify every time, and deleted when no play or show needs them any more.</li>
-      <li><strong>Saved songs:</strong> when you look for the original of a song, Spomory asks Spotify whether the matches are in your library, and adds a song only when you press <em>Save</em>. It stores neither.</li>
+      <li><strong>Saved songs:</strong> when you look for the original of a song, Spomory reads your Liked Songs to show which versions you already have. It keeps that list only in memory, for up to an hour after you last looked, and never in the database. It adds a song only when you press <em>Save</em>.</li>
       <li><strong>Your show rules</strong> and which episodes you marked done or skipped.</li>
       <li><strong>Cookies:</strong> one signed session cookie that keeps you signed in. You can delete or block it in your browser, but you cannot sign in without it. Cover images are loaded from Spotify's servers by your browser.</li>
       <li><strong>Retention and deletion:</strong> everything else is kept while your account is connected. <em>Disconnect &amp; delete data</em> in the settings removes everything about you immediately.</li>

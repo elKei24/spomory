@@ -199,3 +199,45 @@ func TestQueriesFitSpotifysLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestSavedVersions(t *testing.T) {
+	library := []spotify.Track{
+		{}, // no longer available
+		track("Everlasting", "Armin van Buuren", "Everlasting", "2026-01-01"),
+		track("Everlasting - Extended Mix", "Armin van Buuren", "Everlasting", "2026-01-01"),
+		track("Everlasting (ASOT 1300) - W&W Out-A-Space Remix", "Armin van Buuren, W&W", "ASOT 1300", "2026-01-01"),
+		track("Everlasting - Acoustic", "Armin van Buuren feat. Someone", "Piano", "2026-01-01"),
+		track("Everlasting", "Somebody Else", "Other Song", "2020-01-01"),
+		track("Everlasting Love", "Armin van Buuren", "Love", "2020-01-01"),
+		track("Glorious", "Kloset", "Glorious", "2026-12-01"),
+		track("Shivers", "Armin van Buuren", "Shivers", "2005-01-01"),
+	}
+	for _, tc := range []struct {
+		name, artists string
+		matches       []Match
+		want          []int
+	}{
+		{"Everlasting (ASOT 1308) - W&W Out-A-Space Remix", "Armin van Buuren, W&W", nil, []int{1, 2, 3, 4}},
+		// What is shown as a match is not listed twice.
+		{"Everlasting (ASOT 1308)", "Armin van Buuren", []Match{{Track: library[1]}}, []int{2, 3, 4}},
+		// A remix that is not released yet.
+		{"Everlasting (ASOT 1308) - ID Remix", "Armin van Buuren, ID", nil, []int{1, 2, 3, 4}},
+		{"Shivers vs. Something New (ASOT 1308)", "Armin van Buuren", nil, []int{8}},
+		{"A State of Trance ID #001 (ASOT 1308)", "ID", nil, nil},
+		// Only the label is named: the artist comes from the match.
+		{"Glorious (ASOT 1308)", "Anjunadeep", nil, nil},
+		{"Glorious (ASOT 1308)", "Anjunadeep", []Match{{track("Glorious", "Kloset", "Single", "2026-12-01"), OtherArtist}}, []int{7}},
+	} {
+		song := Describe(track(tc.name, tc.artists, asot, ""), asot, "2026-12-10")
+		var want, got []string
+		for _, i := range tc.want {
+			want = append(want, library[i].ID)
+		}
+		for _, v := range SavedVersions(Result{Song: song, Matches: tc.matches}, library) {
+			got = append(got, v.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("SavedVersions(%q by %s) = %q, want %q", tc.name, tc.artists, got, want)
+		}
+	}
+}

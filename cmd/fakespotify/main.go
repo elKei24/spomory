@@ -18,6 +18,7 @@ func main() {
 	flag.Parse()
 	f := spotifytest.New()
 	f.Demo(time.Now())
+	f.Saved["tidermx-t01"] = true
 	log.Printf("fake spotify listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, f))
 }

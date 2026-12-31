@@ -38,8 +38,9 @@ Everything below is from the official Web API docs, checked December 2026.
 | List devices | `GET /me/player/devices` | `user-read-playback-state` | For a device picker when nothing is active. |
 | New-episode discovery | `GET /artists/{id}/albums` | — | Still available; `limit` max is 10, `include_groups=album,compilation` leaves out singles. Newest first in practice. |
 | Songs of an episode | `GET /albums/{id}/tracks` | — | 50 per page. |
+| Versions already saved | `GET /me/tracks` | `user-library-read` | 50 per page, no search, newest first in practice. |
 | Find an original | `GET /search?type=track` | — | `limit` max is 10. |
-| Save a song | `PUT /me/library`, `GET /me/library/contains` | `user-library-modify`, `user-library-read` | Replaced `/me/tracks` in Feb 2026. Users who connected earlier get `403 Insufficient client scope` until they reconnect. |
+| Save a song | `PUT /me/library`, `GET /me/library/contains` | `user-library-modify`, `user-library-read` | Replaced writing and checking through `/me/tracks` in Feb 2026. Users who connected earlier get `403 Insufficient client scope` until they reconnect. |
 
 Platform constraints that shape the design:
 
@@ -150,6 +151,13 @@ Everlasting - W&W Out-A-Space Extended Remix                         also fine
 - Up to three searches per song (five for mashups), fewer once the played
   version turns up. Nothing is stored; an episode's track list is kept in
   memory for an hour.
+- Versions the user already saved are listed with the matches: any track in
+  Liked Songs with a similar title and a common artist, remixes and copies from
+  shows included. Spotify cannot search in a library, so the first lookup reads
+  all of it (one request per 50 songs, four at a time) and keeps it in memory
+  until an hour after the last lookup. Later lookups read the first page and
+  start over only if the total does not fit. A lookup waits up to 10 seconds
+  and otherwise says that the check is still running.
 - Tracks of up to 90 seconds that are named like the show are spoken segments.
 
 ## 4. Architecture
