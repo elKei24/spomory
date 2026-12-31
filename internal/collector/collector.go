@@ -42,7 +42,8 @@ const discoveryPages = 5
 type Collector struct {
 	App *app.App
 	// Interval is how often every user is polled, Active how often a user who
-	// is listening is. Active has no effect unless it is shorter.
+	// is listening to one of their shows is. Active has no effect unless it is
+	// shorter.
 	Interval time.Duration
 	Active   time.Duration
 	// ListeningTimeout is how long after the newest play a user still counts
@@ -61,7 +62,8 @@ func New(a *app.App, interval, active, listeningTimeout time.Duration) *Collecto
 	return &Collector{App: a, Interval: interval, Active: active, ListeningTimeout: listeningTimeout, status: map[string]*Status{}, wake: make(chan struct{}, 1)}
 }
 
-// ActiveInterval is how often users are polled while they are listening.
+// ActiveInterval is how often users are polled while they are listening to one
+// of their shows.
 func (c *Collector) ActiveInterval() time.Duration {
 	return min(c.Interval, c.Active)
 }
@@ -75,8 +77,8 @@ func (c *Collector) Listening(lastPlay time.Time) bool {
 }
 
 // Run polls every user each Interval, or each ActiveInterval while the user
-// is listening, until ctx is cancelled. A call to PollNow triggers an
-// immediate round for all users.
+// is listening to one of their shows, until ctx is cancelled. A call to
+// PollNow triggers an immediate round for all users.
 func (c *Collector) Run(ctx context.Context) {
 	t := time.NewTicker(tick)
 	defer t.Stop()
@@ -126,10 +128,10 @@ func (c *Collector) setStatus(userID string, f func(*Status)) {
 // rounds to the nearest tick, so that small delays do not skip one.
 func (c *Collector) due(ctx context.Context, userID string) bool {
 	interval := c.Interval
-	lastPlay, err := c.App.Store.LastPlay(ctx, userID)
+	lastPlay, ofShow, err := c.App.Store.LastPlay(ctx, userID)
 	if err != nil {
 		c.App.Log.Error("reading last play", "user", userID, "err", err)
-	} else if c.Listening(lastPlay) {
+	} else if ofShow && c.Listening(lastPlay) {
 		interval = c.ActiveInterval()
 	}
 	return time.Since(c.Status(userID).LastPoll) >= interval-tick/2

@@ -123,8 +123,8 @@
     if (form && !confirm(form.dataset.confirm)) e.preventDefault();
   });
 
-  // Reload a visible page as often as the server polls Spotify for a listening
-  // user, so that it shows the current progress, and at once after coming back
+  // Reload a visible page as often as the server polls Spotify for a user
+  // listening to a show, so that it shows the current progress, and at once after coming back
   // to it after a while. Only signed-in pages have anything to refresh.
   const RELOAD_EVERY = Number(document.body.dataset.reloadSeconds) * 1000;
   const STALE_AFTER = 60 * 1000;

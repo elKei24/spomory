@@ -235,10 +235,14 @@ func TestRunCleansUpOncePerDay(t *testing.T) {
 	}
 }
 
-func TestPollsMoreOftenWhileListening(t *testing.T) {
+func TestPollsMoreOftenWhileListeningToAShow(t *testing.T) {
 	fake, a, c, uid := setup(t) // Interval is one hour
 	ctx := context.Background()
-	fake.AddAlbum(spotifytest.Album{ID: "x", Name: "X", Artists: []string{"Y"}, TotalTracks: 100})
+	fake.AddAlbum(spotifytest.Album{ID: "x", Name: "X 1", Artists: []string{"Y"}, TotalTracks: 100})
+	fake.AddAlbum(spotifytest.Album{ID: "other", Name: "Other", Artists: []string{"Y"}, TotalTracks: 100})
+	if _, err := a.Store.CreateShow(ctx, store.Show{UserID: uid, Name: "X", TitlePattern: `^X (?P<episode>\d+)`}); err != nil {
+		t.Fatal(err)
+	}
 	lastPoll := func(ago time.Duration) {
 		c.setStatus(uid, func(s *Status) { s.LastPoll = time.Now().Add(-ago) })
 	}
@@ -259,20 +263,36 @@ func TestPollsMoreOftenWhileListening(t *testing.T) {
 	lastPoll(c.Interval)
 	expect("idle, after the normal interval", true)
 
+	fake.Listen("other", 1, 1, time.Now().Add(-6*time.Minute))
+	c.pollUsers(ctx, false)
+	if st := c.Status(uid); st.NewPlays != 1 {
+		t.Fatalf("NewPlays = %d, want 1", st.NewPlays)
+	}
+	lastPoll(c.Active)
+	expect("listening to something else, after the active interval", false)
+	lastPoll(c.Interval)
+	expect("listening to something else, after the normal interval", true)
+
 	fake.Listen("x", 2, 2, time.Now().Add(-4*time.Minute))
 	c.pollUsers(ctx, false) // due, picks up the new play
 	if st := c.Status(uid); st.NewPlays != 1 {
 		t.Fatalf("NewPlays = %d, want 1", st.NewPlays)
 	}
-	expect("listening, right after a poll", false)
+	expect("listening to a show, right after a poll", false)
 	lastPoll(c.Active)
-	expect("listening, after the active interval", true)
+	expect("listening to a show, after the active interval", true)
+
+	// Switching to something else ends it, however recent the show's play is.
+	fake.Listen("other", 2, 2, time.Now().Add(-2*time.Minute))
+	c.pollUsers(ctx, false)
+	lastPoll(c.Active)
+	expect("switched from a show to something else", false)
 
 	fake.Listen("x", 3, 3, time.Now())
 	lastPoll(time.Minute)
 	c.pollUsers(ctx, false) // not due
-	if n, _ := a.Store.CountPlays(ctx, uid); n != 2 {
-		t.Errorf("plays = %d, want 2: polled a user who was not due", n)
+	if n, _ := a.Store.CountPlays(ctx, uid); n != 4 {
+		t.Errorf("plays = %d, want 4: polled a user who was not due", n)
 	}
 
 	recent := time.Now().Add(-20 * time.Minute)
