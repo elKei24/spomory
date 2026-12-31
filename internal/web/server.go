@@ -22,6 +22,7 @@ import (
 
 	"github.com/elKei24/spomory/internal/app"
 	"github.com/elKei24/spomory/internal/collector"
+	"github.com/elKei24/spomory/internal/originals"
 	"github.com/elKei24/spomory/internal/shows"
 	"github.com/elKei24/spomory/internal/spotify"
 	"github.com/elKei24/spomory/internal/store"
@@ -124,6 +125,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /shows/{id}", s.csrf(s.withUser(s.showUpdate)))
 	m.HandleFunc("POST /shows/{id}/delete", s.csrf(s.withUser(s.showDelete)))
 	m.HandleFunc("POST /shows/{id}/episodes/{album}/done", s.csrf(s.withUser(s.episodeDone)))
+	m.HandleFunc("GET /shows/{id}/episodes/{album}", s.withUser(s.episodePage))
+	m.HandleFunc("GET /shows/{id}/episodes/{album}/tracks/{track}/original", s.withUser(s.original))
+	m.HandleFunc("POST /library/{track}", s.csrf(s.withUser(s.save)))
 	m.HandleFunc("GET /unassigned", s.withUser(s.unassigned))
 	m.HandleFunc("GET /settings", s.withUser(s.settings))
 	m.HandleFunc("POST /poll", s.csrf(s.withUser(s.pollNow)))
@@ -208,6 +212,8 @@ func (s *Server) funcs() template.FuncMap {
 		"heard":     s.heard,
 		"duration":  duration,
 		"resumeURL": spotify.AlbumURL,
+		"trackURL":  spotify.TrackURL,
+		"length":    trackLength,
 		"position":  position,
 		"percent": func(p store.EpisodeProgress) int {
 			if p.TotalTracks == 0 || p.LastDisc != 1 {
@@ -240,6 +246,9 @@ func (s *Server) funcs() template.FuncMap {
 		"sub": func(a, b int) int { return a - b },
 		"playBtn": func(albumID, trackID string) map[string]string {
 			return map[string]string{"AlbumID": albumID, "TrackID": trackID}
+		},
+		"songRow": func(ep store.EpisodeProgress, song originals.Song) map[string]any {
+			return map[string]any{"Episode": ep, "Song": song, "Last": song.Track.ID == ep.LastTrackID}
 		},
 		"albumList": func(lastPlay time.Time, albums []store.PlayedAlbum) map[string]any {
 			return map[string]any{"LastPlay": lastPlay, "Albums": albums}
@@ -360,7 +369,8 @@ func (s *Server) withUser(h func(http.ResponseWriter, *http.Request, *store.User
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := s.currentUser(r)
 		if u == nil {
-			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") {
+			if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/play/") ||
+				strings.HasPrefix(r.URL.Path, "/library/") || strings.HasSuffix(r.URL.Path, "/original") {
 				http.Error(w, `{"error":"not signed in"}`, http.StatusUnauthorized)
 				return
 			}
@@ -408,7 +418,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	buf := make([]byte, 16)
 	rand.Read(buf)
 	state := base64.RawURLEncoding.EncodeToString(buf)
-	s.setCookie(w, oauthCookie, s.App.Secrets.Sign(state+"|"+verifier, time.Now().Add(10*time.Minute)), 10*time.Minute)
+	s.setCookie(w, oauthCookie, s.App.Secrets.Sign(state+"|"+verifier+"|"+backTo(r, "/"), time.Now().Add(10*time.Minute)), 10*time.Minute)
 	http.Redirect(w, r, s.App.Spotify.AuthURL(state, challenge), http.StatusFound)
 }
 
@@ -428,7 +438,8 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "error.html", "Sign-in failed", nil, "Sign-in session invalid, please try again.")
 		return
 	}
-	state, verifier, _ := strings.Cut(v, "|")
+	state, rest, _ := strings.Cut(v, "|")
+	verifier, back, _ := strings.Cut(rest, "|")
 	if r.URL.Query().Get("state") != state {
 		s.render(w, r, "error.html", "Sign-in failed", nil, "State mismatch, please try again.")
 		return
@@ -462,7 +473,10 @@ func (s *Server) authCallback(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "/unassigned", "Connected. Pick the albums that are your shows.")
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	if back == "" { // a sign-in that started before an update
+		back = "/"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
 }
 
 func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,70 @@
+{{define "content"}}
+{{with .Data}}{{$ep := .Episode}}
+<section class="hero">
+  <a class="art" href="{{resumeURL $ep.AlbumID ""}}" title="{{$ep.AlbumName}} on Spotify">{{if $ep.ImageURL}}<img src="{{$ep.ImageURL}}" alt="">{{else}}<span class="nocover">{{epLabel $ep}}</span>{{end}}</a>
+  <div>
+    <p class="kicker"><a href="/shows/{{.Show.ID}}">{{.Show.Name}}</a></p>
+    <h1>Episode {{epLabel $ep}}</h1>
+    <p class="stats">{{$ep.AlbumName}} · released {{releaseDate $ep.ReleaseDate}}{{if .Count}} · {{.Count}} songs{{end}}</p>
+    {{if not $ep.Unheard}}<p class="stats"><a href="#t-{{$ep.LastTrackID}}">Jump to the last played track</a></p>{{end}}
+  </div>
+</section>
+{{if .Error}}<div class="flash">The songs could not be loaded. {{.Error}}</div>{{end}}
+{{$many := gt (len .Discs) 1}}
+{{range .Discs}}
+{{if $many}}<h2 class="section-title">Disc {{.Number}}</h2>{{end}}
+<ol class="songs">{{range .Songs}}{{template "song" (songRow $ep .)}}{{end}}</ol>
+{{end}}
+{{if .Spoken}}
+<details class="inline-form spoken">
+  <summary class="btn ghost">Intros and announcements ({{len .Spoken}})</summary>
+  <ol class="songs">{{range .Spoken}}{{template "song" (songRow $ep .)}}{{end}}</ol>
+</details>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "song"}}{{$t := .Song.Track}}
+<li class="song" id="t-{{$t.ID}}">
+  <span class="num">{{$t.TrackNumber}}</span>
+  <div class="what">
+    <p class="name"><a href="{{trackURL $t.ID}}" title="Open Spotify">{{if .Song.Spoken}}{{$t.Name}}{{else}}{{.Song.Title}}{{end}}</a>{{if .Last}} <span class="badge">Last played</span>{{end}}</p>
+    <p class="meta">{{$t.ArtistNames}}{{if and .Song.Version (not .Song.Spoken)}} · {{.Song.Version}}{{end}} · {{length $t.DurationMS}}</p>
+  </div>
+  {{if not .Song.Spoken}}<button class="ghost sm" data-original="/shows/{{.Episode.ShowID}}/episodes/{{.Episode.AlbumID}}/tracks/{{$t.ID}}/original" aria-expanded="false" aria-controls="o-{{$t.ID}}">Find original</button>
+  <div class="original" id="o-{{$t.ID}}" aria-live="polite" hidden></div>{{end}}
+</li>
+{{end}}
+
+{{define "original"}}
+{{if .Error}}<p class="warn">{{.Error}}</p>
+{{else if .Song.Unknown}}<p class="warn">The show does not name this song (“ID”), usually because it is not released yet. There is nothing to search for.</p>
+{{else if not .Matches}}<p class="warn">No original found. The song may not be released yet, or not on Spotify.</p>
+<p class="meta"><a href="{{.SearchURL}}">Search on Spotify yourself</a></p>
+{{else}}
+{{$kind := (index .Matches 0).Kind}}
+{{if .UnknownVersion}}<p class="warn">The show does not name the remixer, usually because the remix is not released yet. This is the song in other versions:</p>
+{{else if eq $kind 1}}<p class="warn">This mashup was not found, but songs that are in it:</p>
+{{else if eq $kind 2}}<p class="warn">The version played in the show was not found. It may not be released yet. These are other versions:</p>
+{{else if eq $kind 3}}<p class="warn">The show names only the label, not the artist. These new songs have the same title; listen before you save one:</p>{{end}}
+{{if .NeedsReconnect}}<p class="warn">Saving needs a new permission. <a href="/auth/login?back={{.Back}}">Reconnect Spotify</a> to allow it.</p>{{end}}
+<ul class="matches">
+{{$o := .}}
+{{range .Matches}}{{$t := .Track}}
+  <li>
+    <a class="art" href="{{trackURL $t.ID}}" title="{{$t.Album.Name}} on Spotify">{{with $t.Album.Cover}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
+    <div class="what">
+      <p class="name">{{$t.Name}}</p>
+      <p class="meta">{{$t.ArtistNames}}</p>
+      <p class="meta">{{$t.Album.Name}} · {{releaseDate $t.Album.ReleaseDate}} · {{length $t.DurationMS}}</p>
+    </div>
+    <div class="actions">
+      {{if index $o.Saved $t.ID}}<button class="ghost" disabled>Saved</button>
+      {{else if not $o.NeedsReconnect}}<button class="primary" data-save="{{$t.ID}}" title="Add to your Liked Songs on Spotify">Save</button>{{end}}
+      {{template "spotifylink" (trackURL $t.ID)}}
+    </div>
+  </li>
+{{end}}
+</ul>
+{{end}}
+{{end}}

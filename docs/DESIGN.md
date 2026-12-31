@@ -23,6 +23,7 @@ Spomory should:
 3. Answer, per show: *which episode are you on, which track, when did you
    last listen* — e.g. "ASOT 1250 · track 6 of 32 · 2 days ago".
 4. Offer a link / button that continues playback right there.
+5. Find the original release of a song heard in an episode and save it.
 
 ## 2. What Spotify gives us (and does not)
 
@@ -36,6 +37,9 @@ Everything below is from the official Web API docs, checked December 2026.
 | Continue playback | `PUT /me/player/play` | `user-modify-playback-state` | Body: `context_uri` (album), `offset: {uri: track}` or `{position: n}`, `position_ms`. Needs **Premium** and an **active device**; otherwise (observed, not documented) a `404 NO_ACTIVE_DEVICE`. |
 | List devices | `GET /me/player/devices` | `user-read-playback-state` | For a device picker when nothing is active. |
 | New-episode discovery | `GET /artists/{id}/albums` | — | Still available; `limit` max is 10, `include_groups=album,compilation` leaves out singles. Newest first in practice. |
+| Songs of an episode | `GET /albums/{id}/tracks` | — | 50 per page. |
+| Find an original | `GET /search?type=track` | — | `limit` max is 10. |
+| Save a song | `PUT /me/library`, `GET /me/library/contains` | `user-library-modify`, `user-library-read` | Replaced `/me/tracks` in Feb 2026. Users who connected earlier get `403 Insufficient client scope` until they reconnect. |
 
 Platform constraints that shape the design:
 
@@ -125,6 +129,29 @@ Episodes with a lower number than the episode heard first (by `played_at`) are
 not new: they appear only on the show page, as "Not started". If a show has no
 plays, all its episodes are new.
 
+### Originals
+
+An episode's tracks are cut and blended, but each song usually has a release
+of its own. Names follow patterns that `internal/originals` takes apart:
+
+```
+Everlasting (ASOT 1306) [Tune Of The Week] - W&W Out-A-Space Remix   in the show
+Everlasting - W&W Out-A-Space Remix                                  the original
+Everlasting - W&W Out-A-Space Extended Remix                         also fine
+```
+
+- A candidate needs the same title (small typos allowed) and at least one of
+  the same artists. Copies with a show tag or "(Mixed)" are dropped.
+- If the played version is found, only it is offered (regular and extended).
+  Otherwise the songs of a mashup or other versions are, with a warning.
+- Songs by "ID" are not named by the show, so there is no search.
+- ABGT credits some songs to the label (Anjunadeep). Then songs of the same
+  title released around the episode are offered as a guess.
+- Up to three searches per song (five for mashups), fewer once the played
+  version turns up. Nothing is stored; an episode's track list is kept in
+  memory for an hour.
+- Tracks of up to 90 seconds that are named like the show are spoken segments.
+
 ## 4. Architecture
 
 ```
@@ -186,15 +213,17 @@ the collector for the given time and surface a warning; never tight-loop.
 **Web UI.** Server-rendered HTML from Go's `html/template`, static assets
 embedded with `go:embed`; no SPA, no Node toolchain, no build step. Styling
 with a classless CSS file (Pico CSS) plus a few custom rules for the show
-cards, light and dark mode for free. The only client-side JS is the
-**Play now** button (one `fetch` to `/play/:ep`, show the device picker on
-`404`). Mobile-first: the typical use is opening it on the phone right before
+cards, light and dark mode for free. Client-side JS is limited to
+**Play now** (one `fetch` to `/play/:ep`, show the device picker on `404`),
+**Find original** and **Save**, and small page behaviours. Mobile-first: the typical use is opening it on the phone right before
 continuing an episode, so large tap targets, cover art, a web manifest and
 icon so it can be installed to the home screen as a PWA, and Spotify deep
 links that open the Spotify app directly. Pages:
 
 - `/` — one card per show: episode, "track 6 of 32", track title, time since
   last heard, cover art, **Open Spotify** (link) and **Play now** (API) buttons.
+- `/shows/:id/episodes/:album` — the songs of an episode, each with **Find
+  original**, which loads the matches into the page, and **Save** per match.
 - `/shows/:id` — all known episodes with status; manual "mark done" / "reset".
 - `/settings` — Spotify connect/disconnect, show rules editor (plain form,
   server-side preview of which albums the rule matches), collector status
@@ -264,7 +293,8 @@ corrected before its history is lost.
    Spotify account under *User Management*, set the redirect URI to
    `${BASE_URL}/auth/callback`.
 2. Start Spomory, open it, click **Connect Spotify**, approve the scopes
-   `user-read-recently-played user-read-playback-state user-modify-playback-state`.
+   `user-read-recently-played user-read-playback-state user-modify-playback-state
+   user-library-read user-library-modify`.
 3. Spomory immediately imports the current 50 recently-played tracks and
    starts polling.
 4. Visit `/unassigned`, turn the ASOT/FSOE/ABGT albums it finds into show

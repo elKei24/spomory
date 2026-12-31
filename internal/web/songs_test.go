@@ -1,0 +1,151 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/elKei24/spomory/internal/spotifytest"
+)
+
+// asotClient signs in and creates the ASOT show, which gets the id 1.
+func asotClient(t *testing.T) (*spotifytest.Fake, string, *http.Client) {
+	t.Helper()
+	fake, srv := newTestServer(t)
+	client := newClient()
+	login(t, client, srv)
+	resp, err := client.PostForm(srv.URL+"/shows", url.Values{"name": {"ASOT"}, "title_pattern": {`^ASOT\s*(?P<episode>\d+)`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return fake, srv.URL, client
+}
+
+const episode = "/shows/1/episodes/asot1250"
+
+func mustContain(t *testing.T, what, body string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s lacks %q:\n%s", what, want, body)
+		}
+	}
+}
+
+func TestEpisodePageListsSongs(t *testing.T) {
+	_, base, client := asotClient(t)
+	mustContain(t, "show page", get(t, client, base+"/shows/1", 200), `href="`+episode+`">Songs</a>`)
+	mustContain(t, "overview", get(t, client, base+"/", 200), `href="`+episode+`#t-asot1250-t06"`)
+
+	body := get(t, client, base+episode, 200)
+	mustContain(t, "episode page", body, "31 songs", ">Morning Tide</a>", "Fake Farius · 3:38", "Nightform Remix · 3:29",
+		"Intros and announcements (1)", `data-original="`+episode+`/tracks/asot1250-t02/original"`, "Last played")
+	if strings.Contains(body, "Tune Of The Week") {
+		t.Error("episode page shows the show's tags")
+	}
+	get(t, client, base+"/shows/1/episodes/pop1", 404)
+	get(t, client, base+"/shows/9/episodes/asot1250", 404)
+	get(t, client, base+episode+"/tracks/nope/original", 404)
+}
+
+func TestLongEpisodeIsLoadedCompletely(t *testing.T) {
+	fake, base, client := asotClient(t)
+	a := fake.Albums["asot1249"]
+	a.TotalTracks = 191
+	fake.AddAlbum(a)
+	mustContain(t, "episode page", get(t, client, base+"/shows/1/episodes/asot1249", 200), "191 songs", `id="t-asot1249-t191"`)
+}
+
+func TestFindOriginalAndSave(t *testing.T) {
+	fake, base, client := asotClient(t)
+	original := func(n string) string {
+		return get(t, client, base+episode+"/tracks/asot1250-t"+n+"/original", 200)
+	}
+
+	body := original("02")
+	mustContain(t, "matches", body, `data-save="tide-t01"`, `data-save="tide-t02"`, "Morning Tide - Extended Mix", "https://open.spotify.com/track/tide-t01")
+	if strings.Contains(body, "<html") || strings.Contains(body, `class="warn"`) || strings.Contains(body, "asot1250-t02\"") {
+		t.Errorf("unexpected content:\n%s", body)
+	}
+	if body := original("03"); !strings.Contains(body, "glassrmx-t01") || strings.Contains(body, "glass-t01") {
+		t.Errorf("remix: only the remix should match:\n%s", body)
+	}
+	mustContain(t, "unnamed remix", original("06"), "does not name the remixer", "glass-t01")
+	mustContain(t, "unreleased song", original("05"), "No original found", "https://open.spotify.com/search/Lena%20Demo%20Not%20Out%20Yet")
+	searches := len(fake.Searches)
+	mustContain(t, "unknown song", original("04"), "does not name this song")
+	if len(fake.Searches) != searches {
+		t.Error("searched for an unknown song")
+	}
+
+	post := func(path, origin string) int {
+		req, _ := http.NewRequest("POST", base+path, nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post("/library/tide-t02", "https://evil.example"); code != 403 || len(fake.Saved) != 0 {
+		t.Errorf("cross-site save: %d, saved %v", code, fake.Saved)
+	}
+	if code := post("/library/a,spotify:track:b", ""); code != 400 || len(fake.Saved) != 0 {
+		t.Errorf("save of a list: %d, saved %v", code, fake.Saved)
+	}
+	if code := post("/library/tide-t02", ""); code != 200 || !fake.Saved["tide-t02"] || len(fake.Saved) != 1 {
+		t.Errorf("save: %d, saved %v", code, fake.Saved)
+	}
+	body = original("02")
+	if !strings.Contains(body, "disabled>Saved<") || strings.Contains(body, `data-save="tide-t02"`) {
+		t.Errorf("saved track not marked:\n%s", body)
+	}
+}
+
+// Who connected before the library permission existed can still search and is
+// led through the sign-in back to the song.
+func TestSaveNeedsReconnect(t *testing.T) {
+	fake, base, client := asotClient(t)
+	fake.NoLibraryScope = true
+	body := get(t, client, base+episode+"/tracks/asot1250-t02/original", 200)
+	link := "/auth/login?back=" + url.QueryEscape(episode+"#t-asot1250-t02")
+	mustContain(t, "matches", strings.ToLower(body), "morning tide - extended mix", strings.ToLower(link))
+	if strings.Contains(body, "data-save") {
+		t.Error("offers to save without permission")
+	}
+	resp, err := client.Post(base+"/library/tide-t01", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Errorf("save without permission: %d", resp.StatusCode)
+	}
+
+	for back, want := range map[string]string{episode: episode, "//evil.example/": "/"} {
+		resp, err = client.Get(base + "/auth/login?back=" + url.QueryEscape(back))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.Request.URL.Path != want || !strings.HasPrefix(resp.Request.URL.String(), base) {
+			t.Errorf("sign-in with back=%s ended at %s", back, resp.Request.URL)
+		}
+	}
+}
+
+func TestSongsWhenSpotifyFails(t *testing.T) {
+	fake, base, client := asotClient(t)
+	fake.FailWith = 429
+	mustContain(t, "episode page", get(t, client, base+episode, 200), "could not be loaded", "Try again in 7s")
+	fake.FailWith = 0
+	get(t, client, base+episode, 200)
+	fake.FailWith = 500
+	mustContain(t, "fragment", get(t, client, base+episode+"/tracks/asot1250-t02/original", 502), "HTTP 500")
+	get(t, newClient(), base+episode+"/tracks/asot1250-t02/original", 401)
+}

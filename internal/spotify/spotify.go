@@ -24,6 +24,8 @@ var Scopes = []string{
 	"user-read-recently-played",
 	"user-read-playback-state",
 	"user-modify-playback-state",
+	"user-library-read",
+	"user-library-modify",
 }
 
 // Client talks to Spotify. The zero value is not usable; use New.
@@ -199,6 +201,7 @@ type Artist struct {
 type Album struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
+	AlbumType    string            `json:"album_type"` // album, single or compilation
 	URI          string            `json:"uri"`
 	Artists      []Artist          `json:"artists"`
 	Images       []Image           `json:"images"`
@@ -345,6 +348,67 @@ func (c *Client) ArtistAlbums(ctx context.Context, access, artistID string, offs
 	return out.Items, out.Total, err
 }
 
+// AlbumTracks returns all tracks of an album, 50 per request. The tracks come
+// without their album.
+func (c *Client) AlbumTracks(ctx context.Context, access, albumID string) ([]Track, error) {
+	var all []Track
+	for {
+		q := url.Values{"limit": {"50"}, "offset": {strconv.Itoa(len(all))}}
+		var out struct {
+			Items []Track `json:"items"`
+			Total int     `json:"total"`
+		}
+		if err := c.get(ctx, access, "/albums/"+url.PathEscape(albumID)+"/tracks", q, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.Items...)
+		if len(out.Items) == 0 || len(all) >= out.Total {
+			return all, nil
+		}
+	}
+}
+
+// SearchTracks returns one page of up to 10 tracks (Spotify's maximum) that
+// match a query.
+func (c *Client) SearchTracks(ctx context.Context, access, query string, offset int) ([]Track, error) {
+	q := url.Values{"q": {query}, "type": {"track"}, "limit": {"10"}, "offset": {strconv.Itoa(offset)}}
+	var out struct {
+		Tracks struct {
+			Items []Track `json:"items"`
+		} `json:"tracks"`
+	}
+	err := c.get(ctx, access, "/search", q, &out)
+	return out.Tracks.Items, err
+}
+
+// SaveTrack adds a track to the user's Liked Songs.
+func (c *Client) SaveTrack(ctx context.Context, access, trackID string) error {
+	return c.do(ctx, access, http.MethodPut, "/me/library", url.Values{"uris": {"spotify:track:" + trackID}}, nil, nil)
+}
+
+// SavedTracks reports for each track whether it is in the user's Liked Songs.
+func (c *Client) SavedTracks(ctx context.Context, access string, trackIDs []string) ([]bool, error) {
+	uris := make([]string, len(trackIDs))
+	for i, id := range trackIDs {
+		uris[i] = "spotify:track:" + id
+	}
+	var out []bool
+	if err := c.get(ctx, access, "/me/library/contains", url.Values{"uris": {strings.Join(uris, ",")}}, &out); err != nil {
+		return nil, err
+	}
+	if len(out) != len(trackIDs) {
+		return nil, fmt.Errorf("spotify: asked for %d saved tracks, got %d", len(trackIDs), len(out))
+	}
+	return out, nil
+}
+
+// MissingScope reports whether Spotify refused a call because the user has
+// not granted a permission that Spomory asks for only since a later version.
+func MissingScope(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Status == http.StatusForbidden && strings.Contains(strings.ToLower(ae.Message), "scope")
+}
+
 // Devices lists the user's available devices.
 func (c *Client) Devices(ctx context.Context, access string) ([]Device, error) {
 	var out struct {
@@ -433,4 +497,14 @@ func AlbumURL(albumID, trackID string) string {
 		u += "?highlight=" + url.QueryEscape("spotify:track:"+trackID)
 	}
 	return u
+}
+
+// TrackURL returns an open.spotify.com link to a track.
+func TrackURL(trackID string) string {
+	return "https://open.spotify.com/track/" + url.PathEscape(trackID)
+}
+
+// SearchURL returns an open.spotify.com link that searches for the text.
+func SearchURL(text string) string {
+	return "https://open.spotify.com/search/" + url.PathEscape(text)
 }

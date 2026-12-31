@@ -38,6 +38,7 @@
         {{else}}
         {{template "spotifylink" (resumeURL .AlbumID "")}}
         {{end}}
+        <a role="button" class="ghost" href="/shows/{{.ShowID}}/episodes/{{.AlbumID}}">Songs</a>
         <form method="post" action="/shows/{{.ShowID}}/episodes/{{.AlbumID}}/done" class="inline">
           <input type="hidden" name="back" value="/shows/{{.ShowID}}">
           {{if .ManualDone}}
