@@ -208,4 +208,10 @@ SPOTIFY_CLIENT_ID=dev BASE_URL=http://127.0.0.1:8080 LISTEN_ADDR=127.0.0.1:8080 
 ENCRYPTION_KEY=$(openssl rand -hex 32) DATA_DIR=/tmp/spomory-dev \
 SPOTIFY_ACCOUNTS_URL=http://127.0.0.1:9090 SPOTIFY_API_URL=http://127.0.0.1:9090/v1 \
 go run ./cmd/spomory
+
+# Retake the screenshots in docs/screenshots after changing the UI. Uses the
+# real Spotify catalogue with a made-up account and history; needs the id and
+# secret of a Spotify app:
+npm install --no-save playwright && npx playwright install chromium
+SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... node scripts/screenshots.mjs
 ```
