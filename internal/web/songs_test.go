@@ -122,7 +122,13 @@ func TestFindOriginalAndSave(t *testing.T) {
 	}
 
 	body := original("02")
-	mustContain(t, "matches", body, `data-save="tide-t01"`, `data-save="tide-t02"`, "Morning Tide - Extended Mix", "https://open.spotify.com/track/tide-t01")
+	mustContain(t, "matches", body, `data-save="tide-t01"`, `data-save="tide-t02"`, "Morning Tide - Extended Mix", `href="https://open.spotify.com/album/tide?highlight=spotify%3Atrack%3Atide-t01" class="spotify"`)
+	// The Spotify app starts playing track links, but not album links.
+	for _, b := range []string{body, get(t, client, base+episode, 200)} {
+		if strings.Contains(b, "open.spotify.com/track/") {
+			t.Errorf("links to a track, which starts playing:\n%s", b)
+		}
+	}
 	if strings.Contains(body, "<html") || strings.Contains(body, `class="warn"`) || strings.Contains(body, "asot1250-t02\"") {
 		t.Errorf("unexpected content:\n%s", body)
 	}

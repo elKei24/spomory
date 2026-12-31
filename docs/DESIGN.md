@@ -203,7 +203,8 @@ the collector for the given time and surface a warning; never tight-loop.
    parameter is what Spotify's own UI emits but it is undocumented, so it must
    be verified on desktop, iOS and Android during implementation. Fallback:
    plain album link (`spotify:album:{albumId}`). A plain track link is *not*
-   suitable, because it plays the track outside the album context.
+   suitable: the app starts playing it, and outside the album context. Songs
+   and found originals are linked the same way.
 2. *Play now* — `PUT /me/player/play` with
    `{context_uri: "spotify:album:…", offset: {uri: "spotify:track:…"}}`.
    Zero-click resume on whichever device is active. If no device is active,

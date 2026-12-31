@@ -491,17 +491,13 @@ func (c *Client) do(ctx context.Context, access, method, path string, q url.Valu
 
 // AlbumURL returns an open.spotify.com link that opens the album with the
 // given track highlighted, so that one tap continues the album from there.
+// Do not link to /track/ instead: the Spotify app starts playing such links.
 func AlbumURL(albumID, trackID string) string {
 	u := "https://open.spotify.com/album/" + url.PathEscape(albumID)
 	if trackID != "" {
 		u += "?highlight=" + url.QueryEscape("spotify:track:"+trackID)
 	}
 	return u
-}
-
-// TrackURL returns an open.spotify.com link to a track.
-func TrackURL(trackID string) string {
-	return "https://open.spotify.com/track/" + url.PathEscape(trackID)
 }
 
 // SearchURL returns an open.spotify.com link that searches for the text.
