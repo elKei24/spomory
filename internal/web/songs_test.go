@@ -37,7 +37,7 @@ func mustContain(t *testing.T, what, body string, wants ...string) {
 func TestEpisodePageListsSongs(t *testing.T) {
 	_, base, client := asotClient(t)
 	mustContain(t, "show page", get(t, client, base+"/shows/1", 200), `href="`+episode+`">Songs</a>`)
-	mustContain(t, "overview", get(t, client, base+"/", 200), `href="`+episode+`#t-asot1250-t06"`)
+	mustContain(t, "overview", get(t, client, base+"/", 200), `href="`+episode+`#last"`)
 
 	body := get(t, client, base+episode, 200)
 	mustContain(t, "episode page", body, "31 songs", ">Morning Tide</a>", "Fake Farius · 3:38", "Nightform Remix · 3:29",
@@ -48,6 +48,43 @@ func TestEpisodePageListsSongs(t *testing.T) {
 	get(t, client, base+"/shows/1/episodes/pop1", 404)
 	get(t, client, base+"/shows/9/episodes/asot1250", 404)
 	get(t, client, base+episode+"/tracks/nope/original", 404)
+}
+
+func TestSongsUpToTheLastPlayedAreMarked(t *testing.T) {
+	fake, base, client := asotClient(t)
+	// row returns the list item of a track.
+	row := func(body, id string) string {
+		_, rest, _ := strings.Cut(body, `id="t-`+id+`"`)
+		before, _, _ := strings.Cut(rest, "</li>")
+		start := strings.LastIndex(body[:len(body)-len(rest)], "<li")
+		return body[start:len(body)-len(rest)] + before
+	}
+	const played, marker = `class="song played"`, `id="last"`
+
+	body := get(t, client, base+episode, 200)
+	mustContain(t, "song before the last played", row(body, "asot1250-t02"), played)
+	mustContain(t, "last played song", row(body, "asot1250-t06"), marker)
+	if strings.Contains(row(body, "asot1250-t07"), played) || strings.Count(body, marker) != 1 {
+		t.Errorf("wrong songs marked:\n%s", body)
+	}
+
+	// Stopping at a spoken segment puts the marker on the song before it.
+	a := fake.Albums["asot1249"]
+	for range 11 {
+		a.Tracks = append(a.Tracks, spotifytest.Track{Name: "Song (ASOT 1249)", Artists: []string{"A"}})
+	}
+	a.Tracks = append(a.Tracks, spotifytest.Track{Name: "A State Of Trance (ASOT 1249) - Shout Outs", Artists: []string{"Armin van Buuren"}, Seconds: 32})
+	fake.AddAlbum(a)
+	body = get(t, client, base+"/shows/1/episodes/asot1249", 200)
+	mustContain(t, "song before the spoken segment", row(body, "asot1249-t11"), marker)
+	if strings.Count(body, marker) != 1 {
+		t.Error("more than one marker")
+	}
+
+	body = get(t, client, base+"/shows/1/episodes/asot1252", 200)
+	if strings.Contains(body, played) || strings.Contains(body, "#last") || strings.Contains(body, marker) {
+		t.Error("unheard episode has played songs")
+	}
 }
 
 func TestLongEpisodeIsLoadedCompletely(t *testing.T) {

@@ -119,12 +119,14 @@ would not fix it.
   played yet as **New**, with their release dates. Skip one and it disappears
   from that list. Episodes older than the first one you heard are not new; the
   show's page still lists them.
-- **Songs** lists the songs of an episode; intros and announcements are folded
-  away below. **Find original** searches Spotify for the regular release of a
-  song and shows the best one to three matches, or a warning if there is none:
-  shows often play songs before their release or as an unnamed "ID". **Save**
-  adds a match to your Liked Songs. If you connected before this feature
-  existed, Spomory asks you to reconnect Spotify once to allow that.
+- **Songs** lists the songs of an episode and marks the last played one; the
+  songs before it are greyed out, whether or not each was played. Intros and
+  announcements are folded away below. **Find original** searches Spotify for
+  the regular release of a song and shows the best one to three matches, or a
+  warning if there is none: shows often play songs before their release or as
+  an unnamed "ID". **Save** adds a match to your Liked Songs. If you connected
+  before this feature existed, Spomory asks you to reconnect Spotify once to
+  allow that.
 - **Open Spotify** opens the album in the Spotify app with that track
   highlighted. **Play now** starts the album at that track on your
   active Spotify device through the Web API, or lets you pick a device.

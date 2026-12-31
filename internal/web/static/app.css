@@ -177,6 +177,8 @@ form.inline { display: inline; margin: 0; }
 .songs { list-style: none; margin: 0; padding: 0; max-width: 820px; }
 .song { display: grid; grid-template-columns: 1.8rem 1fr auto; gap: .2rem .75rem; align-items: center; padding: .6rem 0;
   border-bottom: 1px solid var(--line); scroll-margin-top: 80px; }
+.song.played:not(:has(#last)) > :is(.num, .what) { opacity: .62; }
+#last { scroll-margin-top: 35vh; }
 .song:target { background: var(--warn-bg); box-shadow: 0 0 0 .5rem var(--warn-bg); border-radius: 4px; }
 .song .num { color: var(--muted); font-size: .85rem; text-align: right; }
 .song .what { min-width: 0; overflow-wrap: anywhere; }
