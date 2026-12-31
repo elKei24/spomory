@@ -20,6 +20,19 @@ finds the original, unmixed release and saves it to your library.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design.
 
+## Screenshots
+
+Demo listening history; album names, track names and cover art are provided by
+Spotify.
+
+![Overview: one card per show with the current episode, the last played track and new episodes](docs/screenshots/overview.webp)
+
+| All episodes of a show | Finding the original of a song |
+| --- | --- |
+| ![Episode list of a show with progress and new episodes](docs/screenshots/show.webp) | ![Song list with the original releases found for one song](docs/screenshots/original.webp) |
+
+<img src="docs/screenshots/mobile.webp" width="300" alt="The overview on a phone">
+
 ## Requirements
 
 - A Spotify **Premium** account (Spotify requires it for Development Mode apps
