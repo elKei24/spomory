@@ -43,7 +43,33 @@ func (s *Server) episode(w http.ResponseWriter, r *http.Request, u *store.User) 
 
 type disc struct {
 	Number int
-	Songs  []originals.Song
+	Songs  []songRow
+}
+
+type songRow struct {
+	Episode store.EpisodeProgress
+	Song    originals.Song
+	Played  bool // up to the resume point, which counts as played
+	Last    bool // the last song that is Played
+}
+
+// playedSongs marks the songs up to the last played track. If that track is a
+// spoken segment, which the page folds away, the song before it is the last.
+func playedSongs(ep store.EpisodeProgress, songs []originals.Song) []songRow {
+	rows := make([]songRow, 0, len(songs))
+	last := -1
+	for i, song := range songs {
+		t := song.Track
+		played := !ep.Unheard() && (t.DiscNumber < ep.LastDisc || t.DiscNumber == ep.LastDisc && t.TrackNumber <= ep.LastTrack)
+		rows = append(rows, songRow{Episode: ep, Song: song, Played: played})
+		if played && !song.Spoken {
+			last = i
+		}
+	}
+	if last >= 0 {
+		rows[last].Last = true
+	}
+	return rows
 }
 
 // episodePage lists the songs of an episode.
@@ -61,21 +87,22 @@ func (s *Server) episodePage(w http.ResponseWriter, r *http.Request, u *store.Us
 		data["Error"] = spotifyProblem(err)
 	}
 	var discs []disc
-	var spoken []originals.Song
-	count := 0
-	for _, song := range songs {
-		if song.Spoken {
-			spoken = append(spoken, song)
+	var spoken []songRow
+	count, started := 0, false
+	for _, row := range playedSongs(ep, songs) {
+		if row.Song.Spoken {
+			spoken = append(spoken, row)
 			continue
 		}
-		if n := song.Track.DiscNumber; len(discs) == 0 || discs[len(discs)-1].Number != n {
+		started = started || row.Last
+		if n := row.Song.Track.DiscNumber; len(discs) == 0 || discs[len(discs)-1].Number != n {
 			discs = append(discs, disc{Number: n})
 		}
 		d := &discs[len(discs)-1]
-		d.Songs = append(d.Songs, song)
+		d.Songs = append(d.Songs, row)
 		count++
 	}
-	data["Discs"], data["Spoken"], data["Count"] = discs, spoken, count
+	data["Discs"], data["Spoken"], data["Count"], data["Started"] = discs, spoken, count, started
 	s.render(w, r, "episode.html", sh.Name+" "+strconv.Itoa(ep.EpisodeNumber), u, data)
 }
 

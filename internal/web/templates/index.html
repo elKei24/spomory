@@ -54,7 +54,7 @@
         {{if gt (len .Unheard) 3}}<li class="more"><a href="/shows/{{.Show.ID}}">+{{sub (len .Unheard) 3}} more</a></li>{{end}}
       </ul>
       {{end}}
-      <p class="meta footer">{{with .Current}}<a href="/shows/{{.ShowID}}/episodes/{{.AlbumID}}#t-{{.LastTrackID}}">Songs in this episode →</a> · {{end}}<a href="/shows/{{.Show.ID}}">All episodes →</a></p>
+      <p class="meta footer">{{with .Current}}<a href="/shows/{{.ShowID}}/episodes/{{.AlbumID}}#last">Songs in this episode →</a> · {{end}}<a href="/shows/{{.Show.ID}}">All episodes →</a></p>
     </div>
   </article>
 {{end}}

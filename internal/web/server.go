@@ -22,7 +22,6 @@ import (
 
 	"github.com/elKei24/spomory/internal/app"
 	"github.com/elKei24/spomory/internal/collector"
-	"github.com/elKei24/spomory/internal/originals"
 	"github.com/elKei24/spomory/internal/shows"
 	"github.com/elKei24/spomory/internal/spotify"
 	"github.com/elKei24/spomory/internal/store"
@@ -248,9 +247,6 @@ func (s *Server) funcs() template.FuncMap {
 		"sub": func(a, b int) int { return a - b },
 		"playBtn": func(albumID, trackID string) map[string]string {
 			return map[string]string{"AlbumID": albumID, "TrackID": trackID}
-		},
-		"songRow": func(ep store.EpisodeProgress, song originals.Song) map[string]any {
-			return map[string]any{"Episode": ep, "Song": song, "Last": song.Track.ID == ep.LastTrackID}
 		},
 		"albumList": func(lastPlay time.Time, albums []store.PlayedAlbum) map[string]any {
 			return map[string]any{"LastPlay": lastPlay, "Albums": albums}
