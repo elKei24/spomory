@@ -123,11 +123,14 @@
     if (form && !confirm(form.dataset.confirm)) e.preventDefault();
   });
 
-  // Reload the page once a minute while it is visible, so that it shows the
-  // current progress; after coming back to an older page, reload it at once.
-  // Only signed-in pages have anything to refresh.
+  // Reload a visible page as often as the server polls Spotify for a listening
+  // user, so that it shows the current progress, and at once after coming back
+  // to it after a while. Only signed-in pages have anything to refresh.
+  const RELOAD_EVERY = Number(document.body.dataset.reloadSeconds) * 1000;
   const STALE_AFTER = 60 * 1000;
   let freshAt = Date.now();
+  let hiddenAt = null;
+  let stale = false;
   let checking = false;
 
   // A reload must not throw away typed input or found originals, collapse what
@@ -139,7 +142,7 @@
   }
 
   function due() {
-    return Date.now() - freshAt >= STALE_AFTER && !document.hidden && !busy();
+    return (stale || Date.now() - freshAt >= RELOAD_EVERY) && !document.hidden && !busy();
   }
 
   // A phone that just woke up may not be online yet. Reloading then would
@@ -155,15 +158,27 @@
     if (ok && due()) location.reload();
   }
 
-  if (document.body.classList.contains('has-tabs')) {
+  function postpone() {
+    freshAt = Date.now();
+    stale = false;
+  }
+
+  if (RELOAD_EVERY) {
     // Checking every few seconds also catches up soon after the user is done
     // with what kept the page busy, or the server is reachable again.
     setInterval(refresh, 5000);
-    document.addEventListener('visibilitychange', refresh);
-    // A reload would cancel a navigation that is still loading. Wait another
-    // minute instead of stopping, as a link may open the Spotify app and leave
-    // this page open.
-    window.addEventListener('beforeunload', () => { freshAt = Date.now(); });
-    document.addEventListener('submit', () => { freshAt = Date.now(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt >= STALE_AFTER) stale = true;
+      refresh();
+    });
+    // A reload would cancel a navigation that is still loading. Postpone
+    // it instead of stopping, as a link may open the Spotify app and leave this
+    // page open.
+    window.addEventListener('beforeunload', postpone);
+    document.addEventListener('submit', postpone);
   }
 })();
