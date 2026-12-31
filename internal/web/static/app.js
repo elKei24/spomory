@@ -123,37 +123,50 @@
     if (form && !confirm(form.dataset.confirm)) e.preventDefault();
   });
 
-  // Coming back to the app after a while: reload, so that the page shows the
-  // current progress. Only signed-in pages have anything to refresh.
+  // Reload a visible page as often as the server polls Spotify for a listening
+  // user, so that it shows the current progress, and at once after coming back
+  // to it after a while. Only signed-in pages have anything to refresh.
+  const RELOAD_EVERY = Number(document.body.dataset.reloadSeconds) * 1000;
   const STALE_AFTER = 60 * 1000;
+  let freshAt = Date.now();
   let hiddenAt = null;
   let stale = false;
-  let retry;
+  let checking = false;
 
-  // A reload must not throw away typed input or found originals, or close the
-  // device picker.
+  // A reload must not throw away typed input or found originals, collapse what
+  // the user opened, or close the device picker.
   function busy() {
-    return dialog.open || document.querySelector('[aria-busy=true], .original:not([hidden])') !== null ||
+    return dialog.open || document.activeElement.matches('input') ||
+      document.querySelector('[aria-busy=true], .original:not([hidden]), details[open]') !== null ||
       [...document.querySelectorAll('input:not([type=hidden])')].some((i) => i.value !== i.defaultValue);
+  }
+
+  function due() {
+    return (stale || Date.now() - freshAt >= RELOAD_EVERY) && !document.hidden && !busy();
   }
 
   // A phone that just woke up may not be online yet. Reloading then would
   // replace the page with a browser error, so ask the server first.
   async function refresh() {
-    clearTimeout(retry);
-    if (!stale || document.hidden || busy()) return;
+    if (checking || !due()) return;
+    checking = true;
     let ok = false;
-    try { ok = (await fetch('/healthz', { cache: 'no-store' })).ok; } catch (_) {}
-    if (document.hidden || busy()) return;
-    if (ok) {
-      location.reload();
-    } else {
-      clearTimeout(retry);
-      retry = setTimeout(refresh, 5000);
-    }
+    try {
+      ok = (await fetch('/healthz', { cache: 'no-store', signal: AbortSignal.timeout(10000) })).ok;
+    } catch (_) {}
+    checking = false;
+    if (ok && due()) location.reload();
   }
 
-  if (document.body.classList.contains('has-tabs')) {
+  function postpone() {
+    freshAt = Date.now();
+    stale = false;
+  }
+
+  if (RELOAD_EVERY) {
+    // Checking every few seconds also catches up soon after the user is done
+    // with what kept the page busy, or the server is reachable again.
+    setInterval(refresh, 5000);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         hiddenAt = Date.now();
@@ -162,5 +175,10 @@
       if (hiddenAt !== null && Date.now() - hiddenAt >= STALE_AFTER) stale = true;
       refresh();
     });
+    // A reload would cancel a navigation that is still loading. Postpone
+    // it instead of stopping, as a link may open the Spotify app and leave this
+    // page open.
+    window.addEventListener('beforeunload', postpone);
+    document.addEventListener('submit', postpone);
   }
 })();

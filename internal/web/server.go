@@ -185,6 +185,9 @@ type pageData struct {
 	Version string
 	// LastPlay is the time of the user's newest play of anything.
 	LastPlay time.Time
+	// ReloadSeconds is how often an open page reloads itself. More often than
+	// Spotify is polled would show nothing new.
+	ReloadSeconds int
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title string, user *store.User, data any) {
@@ -195,6 +198,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title stri
 	}
 	pd := pageData{Title: title, User: user, Path: r.URL.Path, Data: data, Version: s.Version, Flash: s.takeFlash(w, r)}
 	if user != nil {
+		pd.ReloadSeconds = int(s.Collector.ActiveInterval().Seconds())
 		var err error
 		if pd.LastPlay, err = s.App.Store.LastPlay(r.Context(), user.ID); err != nil {
 			s.Log.Error("reading last play", "err", err)

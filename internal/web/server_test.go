@@ -408,3 +408,17 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
+
+// Open pages reload as often as listening users are polled; the landing page
+// has nothing to refresh.
+func TestReloadInterval(t *testing.T) {
+	_, srv := newTestServer(t)
+	client := newClient()
+	if body := get(t, client, srv.URL+"/", 200); strings.Contains(body, "data-reload-seconds") {
+		t.Error("landing page reloads itself")
+	}
+	login(t, client, srv)
+	if body := get(t, client, srv.URL+"/", 200); !strings.Contains(body, `data-reload-seconds="180"`) {
+		t.Error("signed-in page does not reload every ActiveInterval")
+	}
+}

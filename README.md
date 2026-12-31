@@ -118,7 +118,9 @@ would not fix it.
 - You count as listening while your newest play is more recent than
   `LISTENING_TIMEOUT`. Spomory then polls every `ACTIVE_POLL_INTERVAL` and shows
   that album as **playing now**.
-- An open page reloads itself when you come back to it after a minute or more.
+- An open page reloads itself every `ACTIVE_POLL_INTERVAL`, and right away when
+  you come back to it after a minute or more. It waits while you are typing or have something
+  opened on it, such as the originals of a song.
 - A **show** is a regular expression on the album title with a group
   `(?P<episode>\d+)`, optionally restricted to an artist. Rules can be edited
   at any time; episodes are re-derived from the stored history.
