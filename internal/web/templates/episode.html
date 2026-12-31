@@ -50,8 +50,8 @@
 {{else if .Song.Unknown}}<p class="warn">The show does not name this song (“ID”), usually because it is not released yet. There is nothing to search for.</p>
 {{else}}
 {{if .NeedsReconnect}}<p class="warn">Saving songs and checking which ones you have needs a new permission. <a href="/auth/login?back={{.Back}}">Reconnect Spotify</a> to allow it.</p>
-{{else if eq .Library 1}}<p class="warn" data-incomplete>Your Liked Songs are still being checked for other versions. Close this and look again in a moment.</p>
-{{else if eq .Library 2}}<p class="warn" data-incomplete>Your Liked Songs could not be checked for other versions. Close this and look again later.</p>{{end}}
+{{else if eq .Library 1}}<p class="warn">Your Liked Songs are still being checked for other versions. Close this and look again in a moment.</p>
+{{else if eq .Library 2}}<p class="warn">Your Liked Songs could not be checked for other versions. Close this and look again later.</p>{{end}}
 {{if .Versions}}
 <h3>Already in your Liked Songs</h3>
 <ul class="matches">

@@ -252,6 +252,20 @@ func TestSavedVersionsAreShown(t *testing.T) {
 		t.Errorf("removed version still shown:\n%s", body)
 	}
 
+	// More than a page of new songs can hide a removed one from the total.
+	fake.Saved["tidermx-t01"] = true
+	mustContain(t, "saved again", original("02"), heading)
+	delete(fake.Saved, "tidermx-t01")
+	fake.AddAlbum(spotifytest.Album{ID: "aab", Name: "New", TotalTracks: 51})
+	for i := 1; i <= 51; i++ {
+		fake.Saved[fmt.Sprintf("aab-t%02d", i)] = true
+	}
+	delete(fake.Saved, "aaa-t01") // would otherwise be a known song on the first page
+	fake.Saved["aab-t52"] = true
+	if body := original("02"); strings.Contains(body, heading) {
+		t.Errorf("version removed among many additions still shown:\n%s", body)
+	}
+
 	// Also without a match, e.g. for the show's own copy of an unreleased song.
 	fake.Saved["asot1250-t05"] = true
 	body = original("05")

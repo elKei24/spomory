@@ -136,8 +136,9 @@ func readLibrary(ctx context.Context, sp *spotify.Client, access string, known [
 				all = append(all, slim(t))
 			}
 		}
-		// The count is off if a song was removed or more than a page added.
-		if len(all)+len(known) == total {
+		// The count is off if a song was removed. Unless the page reaches back to
+		// the known songs, more may have been added, which could hide that.
+		if len(all) < len(first) && len(all)+len(known) == total {
 			return append(all, known...), nil
 		}
 	}

@@ -156,7 +156,7 @@ Everlasting - W&W Out-A-Space Extended Remix                         also fine
   shows included. Spotify cannot search in a library, so the first lookup reads
   all of it (one request per 50 songs, four at a time) and keeps it in memory
   until an hour after the last lookup. Later lookups read the first page and
-  start over only if the total does not fit. A lookup waits up to 10 seconds
+  start over if the total does not fit or the whole page is new. A lookup waits up to 10 seconds
   and otherwise says that the check is still running.
 - Tracks of up to 90 seconds that are named like the show are spoken segments.
 
