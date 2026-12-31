@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,6 +40,15 @@ func (s *Server) episode(w http.ResponseWriter, r *http.Request, u *store.User) 
 	}
 	http.NotFound(w, r)
 	return sh, store.EpisodeProgress{}, false
+}
+
+// songsURL links to the songs of an episode, at the resume point if there is one.
+func songsURL(ep store.EpisodeProgress) string {
+	u := "/shows/" + strconv.FormatInt(ep.ShowID, 10) + "/episodes/" + url.PathEscape(ep.AlbumID)
+	if !ep.Unheard() && !ep.Done() {
+		u += "#last"
+	}
+	return u
 }
 
 type disc struct {

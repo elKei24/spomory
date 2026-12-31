@@ -36,7 +36,7 @@ func mustContain(t *testing.T, what, body string, wants ...string) {
 
 func TestEpisodePageListsSongs(t *testing.T) {
 	_, base, client := asotClient(t)
-	mustContain(t, "show page", get(t, client, base+"/shows/1", 200), `href="`+episode+`">Songs</a>`)
+	mustContain(t, "show page", get(t, client, base+"/shows/1", 200), `href="`+episode+`#last">Songs</a>`)
 	mustContain(t, "overview", get(t, client, base+"/", 200), `href="`+episode+`#last"`)
 
 	body := get(t, client, base+episode, 200)
@@ -48,6 +48,26 @@ func TestEpisodePageListsSongs(t *testing.T) {
 	get(t, client, base+"/shows/1/episodes/pop1", 404)
 	get(t, client, base+"/shows/9/episodes/asot1250", 404)
 	get(t, client, base+episode+"/tracks/nope/original", 404)
+}
+
+// Albums lead to their songs; Spotify is one button further.
+func TestAlbumsLinkToTheirSongs(t *testing.T) {
+	_, base, client := asotClient(t)
+	for _, page := range []string{"/", "/shows/1"} {
+		body := get(t, client, base+page, 200)
+		mustContain(t, page, body, `<a class="art" href="`+episode+`#last"`)
+		if strings.Contains(body, `class="art" href="https://open.spotify.com`) {
+			t.Errorf("%s: a cover opens Spotify", page)
+		}
+	}
+	// Finished and unheard episodes open at the top.
+	mustContain(t, "show page", get(t, client, base+"/shows/1", 200),
+		`<a class="art" href="/shows/1/episodes/asot1248"`, `<a class="art" href="/shows/1/episodes/asot1252"`)
+	mustContain(t, "episode page", get(t, client, base+episode, 200),
+		`href="https://open.spotify.com/album/asot1250?highlight=spotify%3Atrack%3Aasot1250-t06" class="spotify"`,
+		`data-play data-album="asot1250" data-track="asot1250-t06"`)
+	mustContain(t, "unheard episode page", get(t, client, base+"/shows/1/episodes/asot1252", 200),
+		`href="https://open.spotify.com/album/asot1252" class="spotify"`)
 }
 
 func TestSongsUpToTheLastPlayedAreMarked(t *testing.T) {

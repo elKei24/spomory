@@ -7,6 +7,15 @@
     <h1>Episode {{epLabel $ep}}</h1>
     <p class="stats">{{$ep.AlbumName}} · released {{releaseDate $ep.ReleaseDate}}{{if .Count}} · {{.Count}} songs{{end}}</p>
     {{if .Started}}<p class="stats"><a href="#last">Jump to the last played song</a></p>{{end}}
+    <div class="actions">
+      {{if or $ep.Unheard $ep.Done}}
+      {{template "spotifylink" (resumeURL $ep.AlbumID "")}}
+      {{template "playbtn" (playBtn $ep.AlbumID "")}}
+      {{else}}
+      {{template "spotifylink" (resumeURL $ep.AlbumID $ep.LastTrackID)}}
+      {{template "playbtn" (playBtn $ep.AlbumID $ep.LastTrackID)}}
+      {{end}}
+    </div>
   </div>
 </section>
 {{if .Error}}<div class="flash">The songs could not be loaded. {{.Error}}</div>{{end}}

@@ -2,7 +2,7 @@
 {{with .Data}}
 <section class="hero">
   {{with .Current}}
-  <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="">{{else}}<span class="nocover">{{initials $.Data.Show.Name}}</span>{{end}}</a>
+  <a class="art" href="{{songsURL .}}" title="Songs of {{.AlbumName}}">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="">{{else}}<span class="nocover">{{initials $.Data.Show.Name}}</span>{{end}}</a>
   {{else}}<span class="art"><span class="nocover accent">{{initials .Show.Name}}</span></span>{{end}}
   <div>
     <p class="kicker">Show</p>
@@ -14,7 +14,7 @@
 <div class="rows">
 {{range .Episodes}}
   <article class="row {{if .Done}}done{{end}}">
-    <a class="art" href="{{resumeURL .AlbumID ""}}" title="{{.AlbumName}} on Spotify">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{epLabel .}}</span>{{end}}</a>
+    <a class="art" href="{{songsURL .}}" title="Songs of {{.AlbumName}}">{{if .ImageURL}}<img src="{{.ImageURL}}" alt="" loading="lazy">{{else}}<span class="nocover">{{epLabel .}}</span>{{end}}</a>
     <div class="body">
       <h3>Episode {{epLabel .}} {{if $.Data.IsNew .}}<span class="badge">New</span>{{end}} <span class="title">{{.AlbumName}}</span></h3>
       <p class="meta">released {{releaseDate .ReleaseDate}} · {{.TotalTracks}} tracks</p>
@@ -38,7 +38,7 @@
         {{else}}
         {{template "spotifylink" (resumeURL .AlbumID "")}}
         {{end}}
-        <a role="button" class="ghost" href="/shows/{{.ShowID}}/episodes/{{.AlbumID}}">Songs</a>
+        <a role="button" class="ghost" href="{{songsURL .}}">Songs</a>
         <form method="post" action="/shows/{{.ShowID}}/episodes/{{.AlbumID}}/done" class="inline">
           <input type="hidden" name="back" value="/shows/{{.ShowID}}">
           {{if .ManualDone}}
