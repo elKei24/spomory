@@ -53,7 +53,8 @@
   });
 
   // Find original: the server answers with the matches as an HTML fragment.
-  // A second click closes them again.
+  // A second click closes them again. Reopening asks anew, as the user may have
+  // changed their library in Spotify meanwhile.
   async function findOriginal(btn) {
     const box = document.getElementById(btn.getAttribute('aria-controls'));
     const show = (open) => {
@@ -62,7 +63,6 @@
       btn.textContent = open ? 'Close' : 'Find original';
     };
     if (!box.hidden) { show(false); return; }
-    if (box.dataset.loaded) { show(true); return; }
     btn.setAttribute('aria-busy', 'true');
     try {
       const res = await fetch(btn.dataset.original);
@@ -72,7 +72,6 @@
       } else {
         box.textContent = 'Something went wrong (HTTP ' + res.status + ').';
       }
-      if (res.ok) box.dataset.loaded = 'yes';
     } catch (e) {
       box.textContent = 'Network error: ' + e;
     } finally {

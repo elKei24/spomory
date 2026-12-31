@@ -124,9 +124,11 @@ would not fix it.
   played. Intros and announcements are folded away below. **Find original**
   searches Spotify for the regular release of a song and shows the best one to
   three matches, or a warning if there is none: shows often play songs before
-  their release or as an unnamed "ID". **Save** adds a match to your Liked
-  Songs. If you connected before this feature existed, Spomory asks you to
-  reconnect Spotify once to allow that.
+  their release or as an unnamed "ID". Versions of the song that
+  you already have in your Liked Songs, such as another remix, are listed above
+  the matches, so you can decide whether you want one more. **Save** adds a
+  match to your Liked Songs. If you connected before this feature existed,
+  Spomory asks you to reconnect Spotify once to allow that.
 - **Open Spotify** opens the album in the Spotify app with that track
   highlighted. **Play now** starts the album at that track on your
   active Spotify device through the Web API, or lets you pick a device.
@@ -138,9 +140,10 @@ no one but Spotify. Stored per connected account: Spotify user id and display
 name, the OAuth tokens (encrypted at rest), the plays Spotify reported while
 connected (time, track, artists, album, track number), cached album metadata
 (name, artists, release date, track count, cover image URL), your show rules
-and done/skipped marks. Your saved songs are not stored; Spomory only asks Spotify
-whether the matches it shows are among them. One signed session cookie keeps you signed in. Cover
-images are loaded by the browser from Spotify's servers. **Disconnect &
+and done/skipped marks. Your Liked Songs are not stored; Spomory reads them
+when you look for an original and keeps them in memory for up to an hour after
+you last looked. One signed session cookie keeps you signed in. Cover images
+are loaded by the browser from Spotify's servers. **Disconnect &
 delete data** in the settings removes everything about you immediately; the
 same notice is shown on the sign-in page. The sign-in page also shows the
 terms of use that Spotify requires; connecting an account accepts them.

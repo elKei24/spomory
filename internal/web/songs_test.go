@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -211,4 +212,68 @@ func TestSongsWhenSpotifyFails(t *testing.T) {
 	fake.FailWith = 500
 	mustContain(t, "fragment", get(t, client, base+episode+"/tracks/asot1250-t02/original", 502), "HTTP 500")
 	get(t, newClient(), base+episode+"/tracks/asot1250-t02/original", 401)
+}
+
+func TestSavedVersionsAreShown(t *testing.T) {
+	fake, base, client := asotClient(t)
+	original := func(n string) string {
+		return get(t, client, base+episode+"/tracks/asot1250-t"+n+"/original", 200)
+	}
+	const heading = "Already in your Liked Songs"
+	if body := original("02"); strings.Contains(body, heading) || strings.Contains(body, `class="warn"`) {
+		t.Errorf("nothing is saved:\n%s", body)
+	}
+
+	// A library of several pages.
+	fake.AddAlbum(spotifytest.Album{ID: "big", Name: "Big", TotalTracks: 230})
+	for i := 1; i <= 230; i++ {
+		fake.Saved[fmt.Sprintf("big-t%02d", i)] = true
+	}
+	fake.Saved["tidermx-t01"] = true
+	fake.Saved["tide-t01"] = true
+	fake.LibraryReads = 0
+	body := original("02")
+	saved, found, ok := strings.Cut(body, "Found on Spotify")
+	mustContain(t, "saved versions", saved, heading, "Morning Tide - Sunset Remix", `href="https://open.spotify.com/album/tidermx?highlight=spotify%3Atrack%3Atidermx-t01"`)
+	mustContain(t, "matches", found, "disabled>Saved<", `data-save="tide-t02"`)
+	if !ok || strings.Contains(saved, "tide-t01") || fake.LibraryReads != 5 {
+		t.Errorf("%d reads:\n%s", fake.LibraryReads, body)
+	}
+
+	// From now on one request does, until something was removed.
+	original("02")
+	fake.Saved["aaa-t01"] = true // new, sorts first
+	original("02")
+	if fake.LibraryReads != 7 {
+		t.Errorf("%d reads, want 7", fake.LibraryReads)
+	}
+	delete(fake.Saved, "tidermx-t01")
+	if body := original("02"); strings.Contains(body, heading) {
+		t.Errorf("removed version still shown:\n%s", body)
+	}
+
+	// More than a page of new songs can hide a removed one from the total.
+	fake.Saved["tidermx-t01"] = true
+	mustContain(t, "saved again", original("02"), heading)
+	delete(fake.Saved, "tidermx-t01")
+	fake.AddAlbum(spotifytest.Album{ID: "aab", Name: "New", TotalTracks: 51})
+	for i := 1; i <= 51; i++ {
+		fake.Saved[fmt.Sprintf("aab-t%02d", i)] = true
+	}
+	delete(fake.Saved, "aaa-t01") // would otherwise be a known song on the first page
+	fake.Saved["aab-t52"] = true
+	if body := original("02"); strings.Contains(body, heading) {
+		t.Errorf("version removed among many additions still shown:\n%s", body)
+	}
+
+	// Also without a match, e.g. for the show's own copy of an unreleased song.
+	fake.Saved["asot1250-t05"] = true
+	body = original("05")
+	mustContain(t, "song in the show's version", body, heading, "Not Out Yet (ASOT 1250) [Future Favorite]")
+	// An unnamed song needs no look into the library.
+	reads := fake.LibraryReads
+	original("04")
+	if fake.LibraryReads != reads {
+		t.Error("read the library for an unknown song")
+	}
 }

@@ -48,7 +48,23 @@
 {{define "original"}}
 {{if .Error}}<p class="warn">{{.Error}}</p>
 {{else if .Song.Unknown}}<p class="warn">The show does not name this song (“ID”), usually because it is not released yet. There is nothing to search for.</p>
-{{else if not .Matches}}<p class="warn">No original found. The song may not be released yet, or not on Spotify.</p>
+{{else}}
+{{if .NeedsReconnect}}<p class="warn">Saving songs and checking which ones you have needs a new permission. <a href="/auth/login?back={{.Back}}">Reconnect Spotify</a> to allow it.</p>
+{{else if eq .Library 1}}<p class="warn">Your Liked Songs are still being checked for other versions. Close this and look again in a moment.</p>
+{{else if eq .Library 2}}<p class="warn">Your Liked Songs could not be checked for other versions. Close this and look again later.</p>{{end}}
+{{if .Versions}}
+<h3>Already in your Liked Songs</h3>
+<ul class="matches">
+{{range .Versions}}
+  <li>
+    {{template "found" .}}
+    <div class="actions">{{template "spotifylink" (resumeURL .Album.ID .ID)}}</div>
+  </li>
+{{end}}
+</ul>
+<h3>Found on Spotify</h3>
+{{end}}
+{{if not .Matches}}<p class="warn">No original found. The song may not be released yet, or not on Spotify.</p>
 <p class="meta"><a href="{{.SearchURL}}">Search on Spotify yourself</a></p>
 {{else}}
 {{$kind := (index .Matches 0).Kind}}
@@ -56,17 +72,11 @@
 {{else if eq $kind 1}}<p class="warn">This mashup was not found, but songs that are in it:</p>
 {{else if eq $kind 2}}<p class="warn">The version played in the show was not found. It may not be released yet. These are other versions:</p>
 {{else if eq $kind 3}}<p class="warn">The show names only the label, not the artist. These new songs have the same title; listen before you save one:</p>{{end}}
-{{if .NeedsReconnect}}<p class="warn">Saving needs a new permission. <a href="/auth/login?back={{.Back}}">Reconnect Spotify</a> to allow it.</p>{{end}}
 <ul class="matches">
 {{$o := .}}
 {{range .Matches}}{{$t := .Track}}
   <li>
-    <a class="art" href="{{resumeURL $t.Album.ID $t.ID}}" title="{{$t.Album.Name}} on Spotify">{{with $t.Album.Cover}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
-    <div class="what">
-      <p class="name">{{$t.Name}}</p>
-      <p class="meta">{{$t.ArtistNames}}</p>
-      <p class="meta">{{$t.Album.Name}} · {{releaseDate $t.Album.ReleaseDate}} · {{length $t.DurationMS}}</p>
-    </div>
+    {{template "found" $t}}
     <div class="actions">
       {{if index $o.Saved $t.ID}}<button class="ghost" disabled>Saved</button>
       {{else if not $o.NeedsReconnect}}<button class="primary" data-save="{{$t.ID}}" title="Add to your Liked Songs on Spotify">Save</button>{{end}}
@@ -77,3 +87,11 @@
 </ul>
 {{end}}
 {{end}}
+{{end}}
+
+{{define "found"}}<a class="art" href="{{resumeURL .Album.ID .ID}}" title="{{.Album.Name}} on Spotify">{{with .Album.Cover}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="nocover">♪</span>{{end}}</a>
+    <div class="what">
+      <p class="name">{{.Name}}</p>
+      <p class="meta">{{.ArtistNames}}</p>
+      <p class="meta">{{.Album.Name}} · {{releaseDate .Album.ReleaseDate}} · {{length .DurationMS}}</p>
+    </div>{{end}}

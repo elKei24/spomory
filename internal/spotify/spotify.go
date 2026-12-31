@@ -386,6 +386,27 @@ func (c *Client) SaveTrack(ctx context.Context, access, trackID string) error {
 	return c.do(ctx, access, http.MethodPut, "/me/library", url.Values{"uris": {"spotify:track:" + trackID}}, nil, nil)
 }
 
+// LikedSongsPageSize is the largest page of Liked Songs that Spotify allows.
+const LikedSongsPageSize = 50
+
+// LikedSongs returns one page of the user's Liked Songs plus the total count.
+// Spotify returns the ones added last first, in practice.
+func (c *Client) LikedSongs(ctx context.Context, access string, offset int) ([]Track, int, error) {
+	q := url.Values{"limit": {strconv.Itoa(LikedSongsPageSize)}, "offset": {strconv.Itoa(offset)}}
+	var out struct {
+		Items []struct {
+			Track Track `json:"track"`
+		} `json:"items"`
+		Total int `json:"total"`
+	}
+	err := c.get(ctx, access, "/me/tracks", q, &out)
+	tracks := make([]Track, 0, len(out.Items))
+	for _, it := range out.Items {
+		tracks = append(tracks, it.Track)
+	}
+	return tracks, out.Total, err
+}
+
 // SavedTracks reports for each track whether it is in the user's Liked Songs.
 func (c *Client) SavedTracks(ctx context.Context, access string, trackIDs []string) ([]bool, error) {
 	uris := make([]string, len(trackIDs))

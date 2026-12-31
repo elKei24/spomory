@@ -71,6 +71,8 @@ type Fake struct {
 	// NoLibraryScope makes the library calls fail as for a user who connected
 	// before Spomory asked for access to the library.
 	NoLibraryScope bool
+	// LibraryReads counts the requests for pages of Liked Songs.
+	LibraryReads int
 	// Searches records the queries of GET /search.
 	Searches []string
 	UserID   string
@@ -200,6 +202,8 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, page(r, all, 50))
 	case path == "/v1/search":
 		f.search(w, r)
+	case path == "/v1/me/tracks":
+		f.likedSongs(w, r)
 	case strings.HasPrefix(path, "/v1/me/library"):
 		f.library(w, r)
 	case strings.HasPrefix(path, "/v1/albums/"):
@@ -318,6 +322,27 @@ func (f *Fake) library(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, contains)
 }
 
+// likedSongs lists the saved tracks, ordered by id as Saved has no order.
+func (f *Fake) likedSongs(w http.ResponseWriter, r *http.Request) {
+	f.LibraryReads++
+	if f.NoLibraryScope {
+		writeJSON(w, 403, map[string]any{"error": map[string]any{"status": 403, "message": "Insufficient client scope"}})
+		return
+	}
+	ids := make([]string, 0, len(f.Saved))
+	for id := range f.Saved {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	all := []map[string]any{}
+	for _, id := range ids {
+		i := strings.LastIndex(id, "-t")
+		n, _ := strconv.Atoi(id[i+2:])
+		all = append(all, map[string]any{"added_at": "2026-01-01T00:00:00Z", "track": f.trackJSON(f.Albums[id[:i]], n)})
+	}
+	writeJSON(w, 200, page(r, all, 50))
+}
+
 func (f *Fake) recentlyPlayed(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -377,6 +402,8 @@ func (f *Fake) Demo(now time.Time) {
 	}})
 	f.AddAlbum(Album{ID: "tide", Name: "Morning Tide", Type: "single", Artists: []string{"Fake Farius"}, TotalTracks: 2, ReleaseDate: "2026-11-20", Tracks: []Track{
 		{Name: "Morning Tide", Artists: []string{"Fake Farius"}, Seconds: 201}, {Name: "Morning Tide - Extended Mix", Artists: []string{"Fake Farius"}, Seconds: 389}}})
+	f.AddAlbum(Album{ID: "tidermx", Name: "Morning Tide (Remixes)", Type: "single", Artists: []string{"Fake Farius"}, TotalTracks: 1, ReleaseDate: "2026-12-11", Tracks: []Track{
+		{Name: "Morning Tide - Sunset Remix", Artists: []string{"Fake Farius", "Sunset"}, Seconds: 214}}})
 	f.AddAlbum(Album{ID: "glass", Name: "Glass Harbour", Type: "single", Artists: []string{"Lena Demo"}, TotalTracks: 1, ReleaseDate: "2025-06-06", Tracks: []Track{
 		{Name: "Glass Harbour", Artists: []string{"Lena Demo"}, Seconds: 195}}})
 	f.AddAlbum(Album{ID: "glassrmx", Name: "Glass Harbour (Nightform Remix)", Type: "single", Artists: []string{"Lena Demo", "Nightform"}, TotalTracks: 1, ReleaseDate: "2026-12-04", Tracks: []Track{
