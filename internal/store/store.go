@@ -140,6 +140,9 @@ func (s *Store) migrate() error {
 	if err := s.addColumnIfMissing("albums", "artist_ids", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := s.addColumnIfMissing("plays", "attributed", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	// Early versions kept Spotify's full JSON of every play; only the fields
 	// needed for resuming are stored now.
 	return s.dropColumnIfPresent("plays", "raw_json")
@@ -280,6 +283,7 @@ func (s *Store) DeleteUser(ctx context.Context, userID string) error {
 
 // Play is one recently-played entry.
 type Play struct {
+	ID          int64 // set by the store
 	UserID      string
 	PlayedAt    time.Time
 	TrackID     string
@@ -319,6 +323,55 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		}
 	}
 	return n, tx.Commit()
+}
+
+const albumURIPrefix = "spotify:album:"
+
+// ContextAlbumID returns the id of the album the track was played from, or ""
+// if it was played from something else or that is unknown.
+func (p Play) ContextAlbumID() string {
+	id, ok := strings.CutPrefix(p.ContextURI, albumURIPrefix)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+// ListMisattributedPlays returns the user's plays that were started from
+// another album than they are stored for, unless AttributePlay has dealt with
+// them already.
+func (s *Store) ListMisattributedPlays(ctx context.Context, userID string) ([]Play, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, user_id, played_at, track_id, track_name, artists, album_id, disc_number, track_number, duration_ms, context_uri
+FROM plays WHERE user_id = ? AND attributed = 0 AND context_uri LIKE ? || '_%' AND context_uri <> ? || album_id
+ORDER BY played_at`, userID, albumURIPrefix, albumURIPrefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Play
+	for rows.Next() {
+		var p Play
+		var at int64
+		if err := rows.Scan(&p.ID, &p.UserID, &at, &p.TrackID, &p.TrackName, &p.Artists, &p.AlbumID,
+			&p.DiscNumber, &p.TrackNumber, &p.DurationMS, &p.ContextURI); err != nil {
+			return nil, err
+		}
+		p.PlayedAt = time.UnixMilli(at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// AttributePlay stores the track and album that a play was found to belong to,
+// which may be the ones it had, and keeps it from being looked at again. If
+// the same play exists with that track already, it is replaced.
+func (s *Store) AttributePlay(ctx context.Context, p Play) error {
+	_, err := s.db.ExecContext(ctx, `
+UPDATE OR REPLACE plays SET track_id = ?, track_name = ?, artists = ?, album_id = ?, disc_number = ?, track_number = ?,
+  duration_ms = ?, attributed = 1 WHERE id = ?`,
+		p.TrackID, p.TrackName, p.Artists, p.AlbumID, p.DiscNumber, p.TrackNumber, p.DurationMS, p.ID)
+	return err
 }
 
 // CountPlays returns the number of stored plays for a user.

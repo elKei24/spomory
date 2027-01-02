@@ -38,6 +38,8 @@ type Play struct {
 	AlbumID  string
 	Track    int // 1-based track number
 	PlayedAt time.Time
+	// ContextAlbumID is the album it was played from, default AlbumID.
+	ContextAlbumID string
 }
 
 // Device is a fake Spotify Connect device.
@@ -366,10 +368,14 @@ func (f *Fake) recentlyPlayed(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		a := f.Albums[p.AlbumID]
+		from := p.ContextAlbumID
+		if from == "" {
+			from = a.ID
+		}
 		items = append(items, map[string]any{
 			"track":     f.trackJSON(a, p.Track),
 			"played_at": p.PlayedAt.UTC().Format(time.RFC3339Nano),
-			"context":   map[string]any{"type": "album", "uri": "spotify:album:" + a.ID},
+			"context":   map[string]any{"type": "album", "uri": "spotify:album:" + from},
 		})
 		if ms > newest {
 			newest = ms
