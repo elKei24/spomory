@@ -179,6 +179,23 @@ func (s ShowSummary) IsNew(e store.EpisodeProgress) bool {
 	return e.Unheard() && !e.ManualDone && e.EpisodeNumber >= s.firstHeard
 }
 
+// Next returns the newest new episode if the current one is finished and older
+// than it, nil otherwise. The overview shows it in place of the current one.
+func (s ShowSummary) Next() *store.EpisodeProgress {
+	if s.Current == nil || !s.Current.Done() || len(s.Unheard) == 0 || s.Unheard[0].EpisodeNumber <= s.Current.EpisodeNumber {
+		return nil
+	}
+	return &s.Unheard[0]
+}
+
+// OtherUnheard returns the new episodes without the one from Next.
+func (s ShowSummary) OtherUnheard() []store.EpisodeProgress {
+	if s.Next() != nil {
+		return s.Unheard[1:]
+	}
+	return s.Unheard
+}
+
 // firstHeardEpisode goes by play time rather than by lowest number, so that
 // playing an old episode later does not turn everything after it new.
 func firstHeardEpisode(eps []store.EpisodeProgress) int {

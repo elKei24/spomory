@@ -232,6 +232,48 @@ func TestShowPageListsOlderEpisodesWithoutNewBadge(t *testing.T) {
 	}
 }
 
+func TestOverviewReplacesFinishedEpisodeWithNewOne(t *testing.T) {
+	_, srv := newTestServer(t)
+	client := newClient()
+	login(t, client, srv)
+	post := func(path string, form url.Values) {
+		t.Helper()
+		resp, err := client.PostForm(srv.URL+path, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("POST %s: %d", path, resp.StatusCode)
+		}
+	}
+	post("/shows", url.Values{"name": {"ASOT"}, "title_pattern": {`^ASOT\s*(?P<episode>\d+)`}})
+	for _, id := range []string{"asot1249", "asot1250"} { // 1248 is finished already
+		post("/shows/1/episodes/"+id+"/done", url.Values{"done": {"1"}})
+	}
+
+	body := get(t, client, srv.URL+"/", 200)
+	if strings.Contains(body, "asot1250") || strings.Contains(body, "· finished<") {
+		t.Errorf("overview still shows the finished episode:\n%s", body)
+	}
+	for _, want := range []string{`Episode <strong>1252</strong> <span class="badge">New</span>`, `data-album="asot1252"`, `href="/shows/1/episodes/asot1251"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("overview lacks %q:\n%s", want, body)
+		}
+	}
+	if n := strings.Count(body, `class="badge">New<`); n != 2 {
+		t.Errorf("%d new badges, want 2:\n%s", n, body)
+	}
+
+	// Without a newer episode the finished one stays.
+	for _, id := range []string{"asot1251", "asot1252"} {
+		post("/shows/1/episodes/"+id+"/done", url.Values{"done": {"1"}})
+	}
+	if body = get(t, client, srv.URL+"/", 200); !strings.Contains(body, "Episode <strong>1250</strong> · finished") {
+		t.Errorf("overview lacks the finished episode:\n%s", body)
+	}
+}
+
 func get(t *testing.T, c *http.Client, url string, want int) string {
 	t.Helper()
 	resp, err := c.Get(url)

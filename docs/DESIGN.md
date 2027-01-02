@@ -109,8 +109,10 @@ For each (show, episode), from the stored plays of that album:
 - **last_heard** — `played_at` of `last_track`.
 
 The show overview picks, per show, the most recently heard episode that is
-not done. Everything else is in the episode list below it (done / in
-progress / seen but barely started).
+not done. If all heard episodes are done, it picks the newest new episode if
+that is newer than the one heard last, and otherwise the one heard last.
+Everything else is in the episode list below it (done / in progress / seen but
+barely started).
 
 Progress is a pure function of the raw `plays` table, so it can always be
 recomputed when rules or heuristics change.
