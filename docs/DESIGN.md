@@ -252,7 +252,7 @@ users     (id, spotify_user_id UNIQUE, display_name, refresh_token_enc,
 
 plays     (id, user_id, played_at, track_id, track_name, artists,
            album_id, disc_number, track_number, duration_ms,
-           context_uri, raw_json,
+           context_uri, attributed,
            UNIQUE(user_id, played_at, track_id))
 
 albums    (id, name, artists, total_tracks, release_date,
@@ -314,8 +314,12 @@ corrected before its history is lost.
 ## 8. Edge cases
 
 - **Same track in several episodes** (re-plays, year mixes): plays are keyed
-  by album id, so attribution is unambiguous as long as `context` or
-  `track.album` points at the episode album.
+  by album id. Spotify may report the same recording on another album than the
+  one played: songs played from ASOT 1310 come back as those of "A State of
+  Trance Year Mix 2026", with other track ids and numbers. If `context` is an
+  album other than `track.album`, the play is therefore moved to the track of
+  the context album with the same title or a common artist and the same length
+  (± 1 s). Without an album context, `track.album` counts.
 - **Episode split across several albums** (ABGT 400 was one 71-track album,
   specials come as "Pt. 1 / Pt. 2"): the rule's named groups can include an
   optional `part`; the UI shows parts as sub-rows of one episode.

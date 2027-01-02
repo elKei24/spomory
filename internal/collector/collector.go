@@ -215,7 +215,7 @@ func (c *Collector) pollUser(ctx context.Context, userID string) (int, error) {
 		return 0, err
 	}
 	if len(rp.Items) == 0 {
-		return 0, nil
+		return 0, c.updateEpisodes(ctx, userID, access)
 	}
 	plays := make([]store.Play, 0, len(rp.Items))
 	var newest, oldest time.Time
@@ -277,10 +277,19 @@ func (c *Collector) pollUser(ctx context.Context, userID string) (int, error) {
 	if err := c.App.Store.UpdateCursor(ctx, userID, cursor); err != nil {
 		return n, err
 	}
-	if err := c.fillAlbums(ctx, access); err != nil {
-		return n, err
+	return n, c.updateEpisodes(ctx, userID, access)
+}
+
+// updateEpisodes brings everything derived from the stored plays up to date.
+// It also runs without new plays, to make up for an earlier failure.
+func (c *Collector) updateEpisodes(ctx context.Context, userID, access string) error {
+	if err := c.App.AttributePlays(ctx, userID, access); err != nil {
+		return err
 	}
-	return n, c.App.RebuildEpisodes(ctx, userID)
+	if err := c.fillAlbums(ctx, access); err != nil {
+		return err
+	}
+	return c.App.RebuildEpisodes(ctx, userID)
 }
 
 // Discover looks up new episodes of the user's shows on Spotify: for every
@@ -374,7 +383,7 @@ func (c *Collector) discover(ctx context.Context, userID string, access string) 
 }
 
 // fillAlbums fetches metadata for albums referenced by plays but still not
-// cached (should not happen after the upsert above; kept as a safety net).
+// cached, such as those that AttributePlays moved plays to.
 func (c *Collector) fillAlbums(ctx context.Context, access string) error {
 	ids, err := c.App.Store.MissingAlbums(ctx)
 	if err != nil {

@@ -308,3 +308,73 @@ func TestPollsMoreOftenWhileListeningToAShow(t *testing.T) {
 		t.Errorf("ActiveInterval = %v, must not exceed Interval", got)
 	}
 }
+
+// ASOT 1310 is also released as a year mix without the spoken intro. Spotify
+// reports the songs of the latter when the former is played.
+func TestPlaysCountForTheAlbumTheyWerePlayedFrom(t *testing.T) {
+	fake, a, c, uid := setup(t)
+	ctx := context.Background()
+	armin := []string{"Armin van Buuren"}
+	fake.AddAlbum(spotifytest.Album{ID: "asot1310", Name: "ASOT 1310 (Year Mix 2026)", Artists: armin, TotalTracks: 5, Tracks: []spotifytest.Track{
+		{Name: "A State of Trance (ASOT 1310) - Intro", Artists: armin, Seconds: 43},
+		{Name: "It started with a feeling (Mixed)", Artists: armin, Seconds: 168},
+		{Name: "Like A Child (Mixed)", Artists: armin, Seconds: 87},
+		{Name: "Twice (Mixed)", Artists: armin, Seconds: 87},
+		{Name: "Outro", Artists: armin, Seconds: 79},
+	}})
+	fake.AddAlbum(spotifytest.Album{ID: "mix", Name: "Year Mix 2026", Artists: armin, TotalTracks: 5, Tracks: []spotifytest.Track{
+		{Name: "It started with a feeling. (Mixed)", Artists: armin, Seconds: 168},
+		{Name: "Like A Child (Mixed)", Artists: armin, Seconds: 87},
+		{Name: "Twice (Mixed)", Artists: armin, Seconds: 87},
+		{Name: "Another Outro", Artists: armin, Seconds: 79},
+		{Name: "Bonus", Artists: []string{"Someone Else"}, Seconds: 300},
+	}})
+	if _, err := a.Store.CreateShow(ctx, store.Show{UserID: uid, Name: "ASOT", TitlePattern: `^ASOT\s*(?P<episode>\d+)`}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Second)
+	// A play stored by an earlier version, and no newer one to report.
+	if _, err := a.Store.InsertPlays(ctx, []store.Play{{UserID: uid, PlayedAt: now.Add(-time.Hour), TrackID: "mix-t01", TrackName: "It started with a feeling. (Mixed)",
+		Artists: "Armin van Buuren", AlbumID: "mix", DiscNumber: 1, TrackNumber: 1, DurationMS: 168000, ContextURI: "spotify:album:asot1310"}}); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(track, plays int) {
+		t.Helper()
+		if err := c.PollUser(ctx, uid); err != nil {
+			t.Fatal(err)
+		}
+		ov, err := a.Overview(ctx, uid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cur := ov[0].Current
+		if cur == nil || cur.AlbumID != "asot1310" || cur.LastTrack != track || cur.PlayCount != plays {
+			t.Fatalf("current = %+v, want track %d after %d plays", cur, track, plays)
+		}
+		if cur.FurthestTrack != track {
+			t.Errorf("furthest track = %d, want %d", cur.FurthestTrack, track)
+		}
+	}
+	expect(2, 1)
+
+	play := func(track int, ago time.Duration, from string) {
+		fake.History = append(fake.History, spotifytest.Play{AlbumID: "mix", Track: track, PlayedAt: now.Add(-ago), ContextAlbumID: from})
+	}
+	play(2, 30*time.Minute, "asot1310")
+	play(3, 25*time.Minute, "asot1310")
+	expect(4, 3) // "Twice" is as long as the song before, the title decides
+	play(4, 20*time.Minute, "asot1310")
+	expect(5, 4) // other title, same artist and length
+
+	// Not on that album, on an unknown album, or really played from the mix.
+	play(5, 15*time.Minute, "asot1310")
+	play(1, 10*time.Minute, "gone")
+	play(1, 5*time.Minute, "")
+	expect(5, 4)
+	if open, err := a.Store.ListMisattributedPlays(ctx, uid); err != nil || len(open) != 0 {
+		t.Errorf("plays left to attribute: %+v, %v", open, err)
+	}
+	if n, _ := a.Store.CountPlays(ctx, uid); n != 7 {
+		t.Errorf("plays = %d, want 7", n)
+	}
+}

@@ -44,18 +44,28 @@ func (c *trackCache) put(albumID string, tracks []spotify.Track) {
 	c.entries[albumID] = cachedTracks{tracks, time.Now().Add(trackCacheTTL)}
 }
 
+// albumTracks returns the tracks of an album, from memory if possible.
+func (a *App) albumTracks(ctx context.Context, access, albumID string) ([]spotify.Track, error) {
+	if tracks, ok := a.tracks.get(albumID); ok {
+		return tracks, nil
+	}
+	tracks, err := a.Spotify.AlbumTracks(ctx, access, albumID)
+	if err != nil {
+		return nil, err
+	}
+	a.tracks.put(albumID, tracks)
+	return tracks, nil
+}
+
 // Songs returns the tracks of an episode in order.
 func (a *App) Songs(ctx context.Context, userID string, ep store.EpisodeProgress) ([]originals.Song, error) {
-	tracks, ok := a.tracks.get(ep.AlbumID)
-	if !ok {
-		access, err := a.AccessToken(ctx, userID)
-		if err != nil {
-			return nil, err
-		}
-		if tracks, err = a.Spotify.AlbumTracks(ctx, access, ep.AlbumID); err != nil {
-			return nil, err
-		}
-		a.tracks.put(ep.AlbumID, tracks)
+	access, err := a.AccessToken(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tracks, err := a.albumTracks(ctx, access, ep.AlbumID)
+	if err != nil {
+		return nil, err
 	}
 	songs := make([]originals.Song, 0, len(tracks))
 	for _, t := range tracks {
